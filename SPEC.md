@@ -256,6 +256,8 @@ Preview never prepares an environment or installs dependencies.
   runtime control token. A published Core LAN listener supplies the endpoint.
   If none is reported, the installer uses the configured or detected LAN
   address and explains how to enable LAN access and confirm the port.
+  The installer and cluster preparation share interface detection. They prefer
+  IPv4 on an active LAN interface and skip tunnel and container addresses.
 - The default gRPC port (`55051`) is implicit in the displayed add-node
   command. Other ports are included with `--grpc-port`. If LAN setup selects
   a different port, clients use the port it reports.

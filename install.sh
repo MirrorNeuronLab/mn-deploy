@@ -1056,10 +1056,13 @@ function mn_print_cli_verification_prompt() {
   print_detail "Command help: mn --help"
 }
 
-function mn_print_runtime_connect_command() {
-  local status=0
-  # The endpoint file also serves local clients and can contain a loopback host.
-  "$VENV_DIR/bin/python" - "$INSTALL_DIR" >&3 2>/dev/null <<'PY_CONNECT' || status=$?
+# With an install directory, print its connection command. Cluster preparation
+# uses --lan-ip with the system Python to discover the host before startup.
+function mn_runtime_endpoint() {
+  local python="$1"
+  shift
+  # Minimal login shells can omit the system network tools from PATH.
+  PATH="$PATH:/usr/sbin:/sbin" "$python" - "$@" <<'PY_ENDPOINT'
 from ipaddress import IPv6Address, ip_address
 import os
 from pathlib import Path
@@ -1069,13 +1072,85 @@ import socket
 import subprocess
 import sys
 
-from mn_sdk_shared.config.loaders import read_env_file
-from mn_sdk_shared.runtime.connection import DEFAULT_PORT, normalize_target, read_object
 
-def is_network_ip(address):
+def is_network_ip(address, *, allow_link_local=True):
     if isinstance(address, IPv6Address):
         address = address.ipv4_mapped or address
-    return not (address.is_loopback or address.is_unspecified or address.is_multicast)
+    return (
+        not address.is_loopback
+        and not address.is_unspecified
+        and not address.is_multicast
+        and (allow_link_local or not address.is_link_local)
+    )
+
+
+def lan_address(value):
+    try:
+        address = ip_address(value)
+    except ValueError:
+        return None
+    return address if is_network_ip(address, allow_link_local=False) else None
+
+
+def detect_lan_ip():
+    virtual = ("docker", "podman", "br-", "veth", "virbr", "cni", "vmnet", "vboxnet",
+               "tailscale", "utun", "ipsec", "tun", "tap", "wg")
+    interfaces_seen = False
+    for command in (["ifconfig"], ["ip", "addr", "show", "up"]):
+        try:
+            output = subprocess.run(
+                command, capture_output=True, text=True, check=True, timeout=3,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        addresses = []
+        for block in re.split(r"\n(?=\S)", output.strip()):
+            header = block.partition("\n")[0]
+            flags = header.partition("<")[2].partition(">")[0].split(",")
+            if not flags[0]:
+                continue
+            interfaces_seen = True
+            # ip prefixes the name with an index and may append @parent.
+            name = re.sub(r"^\d+:\s*", "", header).split(":", 1)[0].split("@", 1)[0]
+            if (
+                name.startswith(virtual)
+                or "UP" not in flags
+                or {"LOOPBACK", "POINTOPOINT", "NO-CARRIER"}.intersection(flags)
+                or "status: inactive" in block
+            ):
+                continue
+            for value in re.findall(r"^\s+inet6?\s+([^/%\s]+)", block, re.MULTILINE):
+                address = lan_address(value)
+                if address is not None:
+                    addresses.append(address)
+        if addresses:
+            # Keep interface order for ties, as in the Python SDK.
+            return str(min(addresses, key=lambda ip: (ip.version, not ip.is_private)))
+
+    # With no interface inventory, ask the kernel for an egress address.
+    # A known tunnel or container-only inventory has no LAN address to offer.
+    if interfaces_seen:
+        return ""
+    for family, destination in (
+        (socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1"),
+    ):
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as probe:
+                probe.connect((destination, 1))
+                address = lan_address(probe.getsockname()[0])
+        except OSError:
+            continue
+        if address is not None:
+            return str(address)
+    return ""
+
+
+if sys.argv[1] == "--lan-ip":
+    print(detect_lan_ip())
+    sys.exit()
+
+from mn_sdk_shared.config.loaders import read_env_file
+from mn_sdk_shared.runtime.connection import DEFAULT_PORT, normalize_target, read_object
 
 def is_network_host(host):
     try:
@@ -1087,36 +1162,6 @@ def is_network_host(host):
             and name not in {"localhost", "localhost.localdomain"}
             and not name.endswith(".localhost")
         )
-
-def detect_lan_ip():
-    # UDP connect selects a source address through the routing table without sending traffic.
-    for family, destination in (
-        (socket.AF_INET, ("192.0.2.1", 1)),
-        (socket.AF_INET6, ("2001:db8::1", 1)),
-    ):
-        try:
-            with socket.socket(family, socket.SOCK_DGRAM) as probe:
-                probe.connect(destination)
-                host = probe.getsockname()[0]
-        except OSError:
-            continue
-        if is_network_ip(ip_address(host)):
-            return host
-
-    # A LAN can have an address without a default route.
-    for command in (["ip", "-o", "addr", "show", "scope", "global"], ["ifconfig"]):
-        try:
-            result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=3)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        for host in re.findall(r"\binet6?\s+([^/%\s]+)", result.stdout):
-            try:
-                address = ip_address(host)
-            except ValueError:
-                continue
-            if is_network_ip(address) and not address.is_link_local:
-                return host
-    return ""
 
 home = Path(sys.argv[1])
 grpc = read_object(home / "runtime-endpoints.json")["grpc"]
@@ -1176,7 +1221,12 @@ if not listeners:
     print(f"  If it publishes a LAN port other than {port}, use that port with --grpc-port.")
 print("  Connect to this runtime")
 print(f"    {shlex.join(command)}")
-PY_CONNECT
+PY_ENDPOINT
+}
+
+function mn_print_runtime_connect_command() {
+  local status=0
+  mn_runtime_endpoint "$VENV_DIR/bin/python" "$INSTALL_DIR" >&3 2>/dev/null || status=$?
   if [ "$status" -eq 2 ]; then
     print_warning "No LAN IP detected. Connect this host to a network or set MN_NETWORK_ADVERTISE_HOST to the address clients should use."
   elif [ "$status" -ne 0 ]; then

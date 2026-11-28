@@ -288,8 +288,11 @@ the configured gRPC port. It includes `--grpc-port` for ports other than
 `$MN_HOME/runtime.token`.
 
 To enable LAN federation between Rust SDK installations, run
-`bash prepare_cluster.sh <local-LAN-IP>` on each host. The script restarts the
-runtime and checks the published interface. Local CLI and API clients retain
+`bash prepare_cluster.sh` on each host. It uses the same address detection as
+the installer. Both prefer IPv4 on an active LAN interface and skip VPN tunnels
+and container networks. To choose a particular interface on a multihomed host,
+pass its IP as the first argument. The script restarts the runtime and checks
+the published interface. Local CLI and API clients retain
 their loopback endpoint. On macOS, Podman Machine needs a separate LAN port.
 Set `MN_GRPC_ADVERTISE_PORT` to choose it or use the port the script reports.
 
