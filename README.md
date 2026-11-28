@@ -12,7 +12,8 @@ was skipped. One completion message gives a primary `Next:`
 command that also loads the current shell's environment. A connected client
 reinstall suggests `mn node list`; a new client suggests connection setup.
 When the installer starts a runtime, its final line is a copyable `mn node add`
-command for connecting to that runtime from another machine.
+command for its published Core endpoint. A loopback-only install prints the
+local attachment command.
 
 ```bash
 ./install.sh --help                     # Common choices and examples
@@ -280,12 +281,17 @@ Install the local runtime:
 ./install.sh
 ```
 
-The final `mn node add` command uses the installed runtime's advertised Core
-gRPC host. If the endpoint reports a loopback or wildcard address, the
-installer uses a configured network host or detects the host's LAN IP. The
-command includes the runtime control token from `MN_HOME/runtime.token` and
-`--grpc-port` when the advertised port differs from `55051`. Treat captured
-installer output as a credential.
+The installer checks Podman's actual Core port mappings. When Core listens on
+a LAN interface, the command includes the runtime control token from
+`MN_HOME/runtime.token` and `--grpc-port` for a published port other than
+`55051`. Treat this command as a credential. A loopback-only install prints
+`mn node add local --runtime-home <path>`.
+
+To enable LAN federation between Rust SDK installations, run
+`bash prepare_cluster.sh <local-LAN-IP>` on each host. The script restarts the
+runtime and checks the published interface. Local CLI and API clients retain
+their loopback endpoint. On macOS, Podman Machine needs a separate LAN port.
+Set `MN_GRPC_ADVERTISE_PORT` to choose it or use the port the script reports.
 
 Install a specific release:
 

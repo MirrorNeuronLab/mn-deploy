@@ -1120,18 +1120,38 @@ def detect_lan_ip():
 
 home = Path(sys.argv[1])
 grpc = read_object(home / "runtime-endpoints.json")["grpc"]
-port = int(grpc["port"])
-host = grpc["host"].strip()
-if not is_network_host(host):
-    compose_env = read_env_file(home / "docker-compose.env")
-    for setting in ("MN_NETWORK_ADVERTISE_HOST", "MN_GRPC_BIND_HOST"):
-        host = (os.environ.get(setting) or compose_env.get(setting, "")).strip()
-        if is_network_host(host):
-            break
-    else:
-        host = detect_lan_ip()
-    if not host:
-        raise SystemExit(2)
+compose_env = read_env_file(home / "docker-compose.env")
+# The local client target and a LAN advertisement can both differ from the
+# host port Podman actually published for the Core container.
+try:
+    publication = subprocess.check_output(
+        ["podman", "port", "mirror-neuron-core", "50051/tcp"], text=True, timeout=5,
+    )
+except (OSError, subprocess.SubprocessError):
+    publication = ""
+listeners = []
+for line in publication.splitlines():
+    address, _, number = line.strip().rpartition(":")
+    try:
+        ip = ip_address(address.strip("[]"))
+        published_port = int(number)
+    except ValueError:
+        continue
+    if 0 < published_port < 65536 and (ip.is_unspecified or is_network_ip(ip)):
+        listeners.append((ip, published_port))
+if not listeners:
+    print("  To enable LAN federation, run prepare_cluster.sh on both runtime hosts.")
+    print("  Connect on this host")
+    print("    " + shlex.join(["mn", "node", "add", "local", "--runtime-home", str(home)]))
+    raise SystemExit(0)
+advertised = (os.environ.get("MN_NETWORK_ADVERTISE_HOST")
+              or compose_env.get("MN_NETWORK_ADVERTISE_HOST") or grpc["host"]).strip()
+address, port = next(((ip, n) for ip, n in listeners if str(ip) == advertised.strip("[]")), listeners[0])
+host = str(address)
+if address.is_unspecified:
+    host = advertised if is_network_host(advertised) else detect_lan_ip()
+if not host:
+    raise SystemExit(2)
 if ":" in host and not host.startswith("["):
     host = f"[{host}]"
 host = normalize_target(host, port).rsplit(":", 1)[0]
@@ -1201,6 +1221,21 @@ function mn_read_env_value() {
   local file="$1" key="$2"
   [ -f "$file" ] || return 0
   awk -F= -v key="$key" '$1 == key {print substr($0, index($0, "=") + 1); exit}' "$file"
+}
+
+function mn_restore_federation_settings() {
+  local config="$1" key value
+  [ -n "${MN_GRPC_LAN_BIND_HOST:-$(mn_read_env_value "$config" MN_GRPC_LAN_BIND_HOST)}" ] || return 0
+  # Keep an opted-in LAN listener and the hosts it advertises when replacing
+  # the Compose file. Explicit installer environment values take precedence.
+  for key in MN_GRPC_LAN_BIND_HOST MN_GRPC_ADVERTISE_PORT MN_NETWORK_ADVERTISE_HOST \
+    MN_NATIVE_SDK_GRPC_ADVERTISE_HOST MN_LITELLM_ADVERTISE_HOST \
+    MN_SYNCTHING_ADVERTISE_HOST MN_SYNCTHING_API_KEY; do
+    if [ -z "${!key+x}" ]; then
+      value="$(mn_read_env_value "$config" "$key")" || return
+      [ -z "$value" ] || export "$key=$value"
+    fi
+  done
 }
 
 function mn_runtime_network_external() {
@@ -3790,6 +3825,7 @@ PYTHON
     ensure_runtime_host_directory "$MN_HOST_SHARED_STORAGE_ROOT" "shared storage host mount" "MN_HOST_SHARED_STORAGE_ROOT"
     prepare_litellm_gateway_config
     mn_write_runtime_compose_file "$RUNTIME_COMPOSE_TEMPLATE" "$RUNTIME_COMPOSE_FILE"
+    mn_restore_federation_settings "$RUNTIME_COMPOSE_ENV"
     runtime_port_settings="$(mn_runtime_port_settings "$RUNTIME_COMPOSE_ENV")"
     cat >"$RUNTIME_COMPOSE_ENV" <<EOF
 COMPOSE_PROJECT_NAME=mirror-neuron
@@ -3815,6 +3851,11 @@ MN_CONTEXT_OBSERVABILITY=${MN_CONTEXT_OBSERVABILITY:-false}
 MN_CONTEXT_TOKEN_COUNTER_FACTORY=${MN_CONTEXT_TOKEN_COUNTER_FACTORY:-}
 MN_LLM_MODEL_RUNNER_MODEL=${MN_LLM_MODEL_RUNNER_MODEL:-$MN_DEFAULT_LLM_MODEL_RUNNER_MODEL}
 MN_GRPC_BIND_HOST=${MN_GRPC_BIND_HOST:-127.0.0.1}
+MN_GRPC_LAN_BIND_HOST=${MN_GRPC_LAN_BIND_HOST:-}
+MN_NETWORK_ADVERTISE_HOST=${MN_NETWORK_ADVERTISE_HOST:-}
+MN_LITELLM_ADVERTISE_HOST=${MN_LITELLM_ADVERTISE_HOST:-}
+MN_SYNCTHING_ADVERTISE_HOST=${MN_SYNCTHING_ADVERTISE_HOST:-}
+MN_SYNCTHING_API_KEY=${MN_SYNCTHING_API_KEY:-}
 MN_GRPC_PORT=${MN_GRPC_PORT:-55051}
 MN_GRPC_TARGET=${MN_GRPC_TARGET:-localhost:${MN_GRPC_PORT:-55051}}
 MN_GRPC_ADVERTISE_PORT=${MN_GRPC_ADVERTISE_PORT:-${MN_GRPC_PORT:-55051}}
