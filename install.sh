@@ -1121,6 +1121,10 @@ def detect_lan_ip():
 home = Path(sys.argv[1])
 grpc = read_object(home / "runtime-endpoints.json")["grpc"]
 compose_env = read_env_file(home / "docker-compose.env")
+
+def setting(name):
+    return (os.environ.get(name) or compose_env.get(name) or "").strip()
+
 # The local client target and a LAN advertisement can both differ from the
 # host port Podman actually published for the Core container.
 try:
@@ -1139,17 +1143,21 @@ for line in publication.splitlines():
         continue
     if 0 < published_port < 65536 and (ip.is_unspecified or is_network_ip(ip)):
         listeners.append((ip, published_port))
-if not listeners:
-    print("  To enable LAN federation, run prepare_cluster.sh on both runtime hosts.")
-    print("  Connect on this host")
-    print("    " + shlex.join(["mn", "node", "add", "local", "--runtime-home", str(home)]))
-    raise SystemExit(0)
-advertised = (os.environ.get("MN_NETWORK_ADVERTISE_HOST")
-              or compose_env.get("MN_NETWORK_ADVERTISE_HOST") or grpc["host"]).strip()
-address, port = next(((ip, n) for ip, n in listeners if str(ip) == advertised.strip("[]")), listeners[0])
-host = str(address)
-if address.is_unspecified:
-    host = advertised if is_network_host(advertised) else detect_lan_ip()
+hosts = (
+    setting("MN_NETWORK_ADVERTISE_HOST"),
+    setting("MN_GRPC_LAN_BIND_HOST"),
+    grpc["host"].strip(),
+    setting("MN_GRPC_BIND_HOST"),
+)
+host = next((value for value in hosts if is_network_host(value)), "")
+if listeners:
+    matching = (listener for listener in listeners if str(listener[0]) == host.strip("[]"))
+    address, port = next(matching, listeners[0])
+    if not address.is_unspecified:
+        host = str(address)
+else:
+    port = int(setting("MN_GRPC_ADVERTISE_PORT") or grpc["port"])
+host = host or detect_lan_ip()
 if not host:
     raise SystemExit(2)
 if ":" in host and not host.startswith("["):
@@ -1163,6 +1171,9 @@ command = ["mn", "node", "add", host]
 if port != DEFAULT_PORT:
     command.extend(["--grpc-port", str(port)])
 command.extend(["--token", token])
+if not listeners:
+    print("  For LAN access, run prepare_cluster.sh on this host (on both runtime hosts for federation).")
+    print(f"  If it publishes a LAN port other than {port}, use that port with --grpc-port.")
 print("  Connect to this runtime")
 print(f"    {shlex.join(command)}")
 PY_CONNECT

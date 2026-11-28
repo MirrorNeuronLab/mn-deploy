@@ -11,9 +11,9 @@ its readiness check. With `--no-start`, it reports that runtime verification
 was skipped. One completion message gives a primary `Next:`
 command that also loads the current shell's environment. A connected client
 reinstall suggests `mn node list`; a new client suggests connection setup.
-When the installer starts a runtime, its final line is a copyable `mn node add`
-command for its published Core endpoint. A loopback-only install prints the
-local attachment command.
+After runtime startup, the installer prints `mn node add <LAN-IP> --token <TOKEN>`
+with the runtime's own token. If Core listens only on loopback, the installer
+also explains how to enable LAN access before using the command.
 
 ```bash
 ./install.sh --help                     # Common choices and examples
@@ -281,11 +281,11 @@ Install the local runtime:
 ./install.sh
 ```
 
-The installer checks Podman's actual Core port mappings. When Core listens on
-a LAN interface, the command includes the runtime control token from
-`MN_HOME/runtime.token` and `--grpc-port` for a published port other than
-`55051`. Treat this command as a credential. A loopback-only install prints
-`mn node add local --runtime-home <path>`.
+The connection command uses the published Core LAN address and port when
+available. Otherwise, it uses the configured or detected LAN address and
+the configured gRPC port. It includes `--grpc-port` for ports other than
+`55051`. Treat this command as a credential because it contains the token from
+`$MN_HOME/runtime.token`.
 
 To enable LAN federation between Rust SDK installations, run
 `bash prepare_cluster.sh <local-LAN-IP>` on each host. The script restarts the

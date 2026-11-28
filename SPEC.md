@@ -252,12 +252,13 @@ Preview never prepares an environment or installs dependencies.
   invalid targets.
 - Credentials and tokens come from the environment or approved credential
   mechanisms and stay out of installer diagnostics. After successful startup,
-  the installer checks the published Core port mappings. For a LAN listener it
-  prints a copyable `mn node add` command with the runtime control token. For
-  a loopback-only installation it prints the local attachment command.
+  the installer prints `mn node add <LAN-IP> --token <TOKEN>` with the persisted
+  runtime control token. A published Core LAN listener supplies the endpoint.
+  If none is reported, the installer uses the configured or detected LAN
+  address and explains how to enable LAN access and confirm the port.
 - The default gRPC port (`55051`) is implicit in the displayed add-node
-  command. A non-default advertised port is included with `--grpc-port` so the
-  displayed command remains exact.
+  command. Other ports are included with `--grpc-port`. If LAN setup selects
+  a different port, clients use the port it reports.
 - Downloaded artifacts and metadata are validated where checksums/signatures or
   version checks are part of the release flow.
 - Federation joins remain opt-in and visibly reported. LiteLLM must be
@@ -295,7 +296,7 @@ numbered stages for the selected installation role. It confirms client
 installation, runtime installation and runtime startup separately. A successful
 installation prints one completion message. The primary `Next:` command includes
 the environment reload when needed. An installation that starts a runtime ends
-with the connect command for its published gRPC endpoint. Reinstalling a
+with the LAN connection command when a LAN address is available. Reinstalling a
 connected client preserves its credential and offers `mn node list` as the next
 step.
 
