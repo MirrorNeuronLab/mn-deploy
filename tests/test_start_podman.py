@@ -49,6 +49,14 @@ case "$name:$*" in
     elif [ -f "$TEST_ROOT/initialized" ] || [ -f "$TEST_ROOT/stopped" ]; then echo stopped
     elif [ -n "$TEST_STATE" ]; then echo "$TEST_STATE"
     else exit 1; fi;;
+  'podman:machine inspect --format {{.SSHConfig.RemoteUsername}} '*)
+    [ "$5" = "$TEST_MACHINE_NAME" ] || exit 95
+    echo core;;
+  'podman:machine ssh --username core '*)
+    [ "$5" = "$TEST_MACHINE_NAME" ] || exit 95
+    [ "$6" = 'podman --remote=false ps -aq --external && sudo -n podman --remote=false ps -aq --external' ] || exit 95
+    if [ "$TEST_GUEST_CHECK_FAILS" = yes ]; then exit 1; fi
+    if [ -n "$TEST_GUEST_CONTAINERS" ]; then echo "$TEST_GUEST_CONTAINERS"; fi;;
   'podman:machine start '*)
     [ "$3" = "$TEST_MACHINE_NAME" ] || exit 95
     if [ "$TEST_FAIL" = yes ]; then echo 'start failed' >&2; exit 1; fi
@@ -89,6 +97,8 @@ def invoke(
     info_error="Error: unable to connect to Podman socket: dial tcp 127.0.0.1:4321: connect: connection refused",
     recovers=False,
     stop_fails=False,
+    guest_containers="",
+    guest_check_fails=False,
     uid="1000",
     fail=False,
     race=False,
@@ -153,6 +163,8 @@ def invoke(
         "TEST_INFO_ERROR": info_error,
         "TEST_RECOVERS": "yes" if recovers else "no",
         "TEST_STOP_FAIL": "yes" if stop_fails else "no",
+        "TEST_GUEST_CONTAINERS": guest_containers,
+        "TEST_GUEST_CHECK_FAILS": "yes" if guest_check_fails else "no",
         "TEST_FAIL": "yes" if fail else "no",
         "TEST_RACE": "yes" if race else "no",
         "CONTAINER_HOST": connection,
@@ -233,7 +245,7 @@ def test_waits_for_the_existing_machine_api(tmp_path, script, flag, scenario):
     assert commands.count("podman machine start podman-machine-default") == (
         1 if scenario in {"stopped", "racing"} else 0
     )
-    assert "machine init" not in calls and "machine stop" not in calls
+    assert "machine init" not in calls
     assert "already running" not in result.stderr
     last_probe = len(commands) - 1 - commands[::-1].index("podman info")
     assert "sleep 1" in commands[:last_probe]
@@ -242,6 +254,9 @@ def test_waits_for_the_existing_machine_api(tmp_path, script, flag, scenario):
         assert last_probe < next(
             index for index, cmd in enumerate(commands) if cmd.startswith("podman ps ")
         )
+        assert commands[-1] == "podman machine stop podman-machine-default"
+    else:
+        assert "machine stop" not in calls
 
 
 @pytest.mark.parametrize(("script", "flag"), START_COMMANDS)
@@ -256,7 +271,8 @@ def test_restarts_unreachable_running_machine(tmp_path, script, flag):
     commands = calls.splitlines()
     stop = "podman machine stop podman-machine-default"
     start = "podman machine start podman-machine-default"
-    assert commands.count(stop) == commands.count(start) == 1
+    assert commands.count(start) == 1
+    assert commands.count(stop) == (2 if script == UNINSTALL else 1)
     stop_index = commands.index(stop)
     start_index = commands.index(start)
     last_probe = commands.index("podman info", start_index + 1)
@@ -267,6 +283,7 @@ def test_restarts_unreachable_running_machine(tmp_path, script, flag):
         assert last_probe < next(
             index for index, cmd in enumerate(commands) if cmd.startswith("podman ps ")
         )
+        assert commands[-1] == stop
 
 
 @pytest.mark.parametrize(("script", "flag"), START_COMMANDS)
@@ -357,6 +374,8 @@ def test_starts_the_machine_for_the_selected_rootful_connection(tmp_path, script
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "podman machine start custom-machine" in calls.splitlines()
+    if script == UNINSTALL:
+        assert calls.splitlines()[-1] == "podman machine stop custom-machine"
 
 
 @pytest.mark.parametrize(("script", "flag"), START_COMMANDS)
@@ -382,6 +401,47 @@ def test_uninstall_does_not_initialize_a_machine(tmp_path):
     assert result.returncode != 0
     assert "No Podman machine connection is selected" in result.stdout
     assert "podman machine" not in calls and "podman ps" not in calls
+
+
+@pytest.mark.parametrize(
+    ("options", "stops", "message"),
+    [
+        ({}, True, "Stopped Podman machine"),
+        ({"guest_containers": "other-container"}, False, "has remaining containers"),
+        ({"guest_check_fails": True}, False, "Could not check both container stores"),
+        ({"stop_fails": True}, True, "Next: retry podman machine stop"),
+    ],
+)
+def test_runtime_uninstall_stops_only_an_empty_machine(
+    tmp_path, options, stops, message
+):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "install_metadata.json").write_text('{"install_role": "runtime"}')
+    result, calls = invoke(
+        tmp_path, "--yes", "--runtime-only", script=UNINSTALL, ready=True, **options
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not runtime.exists()
+    assert message in result.stdout
+    commands = calls.splitlines()
+    check = next(i for i, call in enumerate(commands) if "podman machine ssh" in call)
+    assert check > commands.index("podman ps -a --format {{.Names}}")
+    assert ("podman machine stop podman-machine-default" in commands) == stops
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"host": "Linux"},
+        {"connection": "ssh://example.invalid"},
+        {"connections": "true false remote ssh://core@example.invalid/socket"},
+    ],
+)
+def test_uninstall_only_manages_local_mac_machines(tmp_path, options):
+    result, calls = invoke(tmp_path, "--yes", script=UNINSTALL, ready=True, **options)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "podman machine" not in calls
 
 
 def test_fresh_arm_mac_uses_default_workload_machine(tmp_path):

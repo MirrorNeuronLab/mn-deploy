@@ -132,7 +132,7 @@ editable builds. A local-source install restores its previous environment if
 package installation or import validation fails. Ordinary reinstall preserves
 Job data; upgrading Python does not require `--reset`.
 
-## Uninstall worker cleanup (unreleased)
+## Runtime uninstall cleanup (unreleased)
 
 Uninstall now removes the SDK worker Compose project (`mirror-neuron-workers`,
 or `MN_DOCKER_WORKER_COMPOSE_PROJECT` from the installed Compose environment)
@@ -141,6 +141,10 @@ before volumes and networks, so workers cannot hold the runtime network open.
 External networks and unrelated projects are retained. Failed Docker inventory
 or removal stops uninstall before runtime files are deleted and identifies the
 resource to check before retrying.
+
+On macOS, the uninstaller also stops the selected local Podman machine after
+runtime removal when both container stores are empty. Any remaining rootless
+or rootful container keeps the machine running.
 
 ## Public image downloads (unreleased)
 

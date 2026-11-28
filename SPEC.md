@@ -56,6 +56,12 @@ wait for the API and try one restart if a running machine continues to refuse
 connections. An unreachable machine after recovery blocks runtime installation
 and cleanup. Developer setup and installation can initialize a new machine.
 
+After runtime cleanup on macOS, `uninstall.sh` stops the selected local
+Podman machine if its rootless and rootful container stores are both empty.
+Any remaining container, including a build container, keeps the machine
+running. An inventory or shutdown failure is reported as a warning after
+runtime removal.
+
 `install.sh --detect-only` is a read-only query for integrations. It prints one
 JSON object containing `installed`, `install_role`, `running`, `runtime_ready`,
 `status`, the installed Core `version`, `podman_installed` and `podman_running`, and exits

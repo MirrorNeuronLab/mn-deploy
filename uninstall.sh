@@ -158,6 +158,7 @@ VENV_DIR="${INSTALL_DIR}/venv"
 
 RUNTIME_COMPOSE_FILE="${INSTALL_DIR}/docker-compose.yml"
 RUNTIME_COMPOSE_ENV="${INSTALL_DIR}/docker-compose.env"
+PODMAN_CLEANUP_MACHINE=""
 
 function read_env_value() {
   local file="$1"
@@ -372,10 +373,43 @@ function mn_ensure_podman_for_uninstall() {
   esac
 }
 
+function mn_stop_empty_podman_machine() {
+  local machine="$1" guest_user containers
+  if [ "$(mn_podman_connection_machine 2>/dev/null)" != "$machine" ]; then
+    print_warning "Could not confirm the connection to Podman machine $machine. Check its workloads before stopping it."
+    return 0
+  fi
+
+  # Rootful connections can hide rootless workloads. Query both stores in the
+  # VM, including any build containers kept outside Podman's container list.
+  if ! guest_user="$(podman machine inspect --format '{{.SSHConfig.RemoteUsername}}' "$machine")" ||
+    [ -z "$guest_user" ] || [ "$guest_user" = root ] ||
+    ! containers="$(podman machine ssh --username "$guest_user" "$machine" \
+      'podman --remote=false ps -aq --external && sudo -n podman --remote=false ps -aq --external' </dev/null)"; then
+    print_warning "Could not check both container stores on Podman machine $machine. Check its workloads before stopping it."
+    return 0
+  fi
+  if [ -n "$containers" ]; then
+    print_step "Podman machine $machine has remaining containers."
+    return 0
+  fi
+
+  print_step "Stopping empty Podman machine $machine"
+  if podman machine stop "$machine" </dev/null >/dev/null; then
+    print_success "Stopped Podman machine $machine."
+  else
+    print_warning "Could not stop Podman machine $machine."
+    printf 'Next: retry podman machine stop %q\n' "$machine" >&3
+  fi
+}
+
 function remove_docker_runtime_project() {
   local cleanup_failed="N"
 
   mn_ensure_podman_for_uninstall || return 1
+  if [ "$(uname -s)" = Darwin ] && [ -z "${CONTAINER_HOST:-}" ]; then
+    PODMAN_CLEANUP_MACHINE="$(mn_podman_connection_machine 2>/dev/null)" || PODMAN_CLEANUP_MACHINE=""
+  fi
 
   # Model servers share the runtime network, but have independent lifecycles.
   local model_filter="label=io.mirrorneuron.model.home=$INSTALL_DIR" model_resources resource
@@ -498,6 +532,10 @@ if command -v podman &>/dev/null; then
   fi
 else
   print_warning "Podman not installed, skipping image cleanup."
+fi
+
+if [ -n "$PODMAN_CLEANUP_MACHINE" ]; then
+  mn_stop_empty_podman_machine "$PODMAN_CLEANUP_MACHINE"
 fi
 
 echo "" >&3
