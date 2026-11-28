@@ -185,8 +185,10 @@ env "${start_env[@]}" "${runtime[@]}" start || {
   status=$?
   if [ "$sdk_backend" = "rust" ]; then
     echo "LAN startup failed. Restarting with the last saved runtime settings." >&2
-    (unset MN_NETWORK_ADVERTISE_HOST MN_GRPC_LAN_BIND_HOST MN_GRPC_ADVERTISE_PORT
-     "${runtime[@]}" start) || echo "Could not restore the previous runtime. Check mn runtime doctor." >&2
+    (
+      unset MN_NETWORK_ADVERTISE_HOST MN_GRPC_LAN_BIND_HOST MN_GRPC_ADVERTISE_PORT
+      "${runtime[@]}" start
+    ) || echo "Could not restore the previous runtime. Check mn runtime doctor." >&2
   fi
   exit "$status"
 }
