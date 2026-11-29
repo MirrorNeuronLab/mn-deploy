@@ -130,12 +130,15 @@ function mn_install_experimental_sdk() (
   local -a sdk_wheels=("$sdk_target/wheels"/mn_sdk-*.whl)
   [ "${#sdk_wheels[@]}" -eq 1 ] && [ -f "${sdk_wheels[0]}" ] || exit 1
   "$VENV_DIR/bin/python" -m pip install "${sdk_wheels[0]}[source-providers]" || exit 1
+  "$VENV_DIR/bin/python" -m mn_sdk.integrations.worker_cli "$checkout" || exit 1
   local wheel_name="${sdk_wheels[0]##*/}"
   install -m 644 "${sdk_wheels[0]}" "$wheel_root/$wheel_name" || exit 1
   printf '%s\n' "$wheel_name" >"$wheel_root/worker-wheel.tmp" || exit 1
   mv -f "$wheel_root/worker-wheel.tmp" "$wheel_root/worker-wheel" || exit 1
   if [ -n "$context_client" ]; then
+    mkdir -p "$wheel_root/providers" || exit 1
     "$VENV_DIR/bin/python" -m pip install "$context_client" || exit 1
+    "$VENV_DIR/bin/python" -m pip wheel --no-deps --wheel-dir "$wheel_root/providers" "$context_client" || exit 1
   fi
   mkdir -p "$VENV_DIR/share" || exit 1
   "$VENV_DIR/bin/mn-sdk" install-agents "$agent_root" "$VENV_DIR/share/mn-agents" || exit 1
@@ -222,6 +225,11 @@ function mn_dev_commit_sdk_install() {
 function mn_dev_configure_installed_runtime() {
   if [ "$MN_EXPERIMENTAL_SDK" != Y ]; then
     mn_configure_installed_runtime || return 1
+    local previous_python="${MN_DEV_SDK_BACKUP:-}/venv/bin/python"
+    if [ -n "${MN_DEV_SDK_BACKUP:-}" ] && [ -x "$previous_python" ] &&
+       "$previous_python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
+      "$previous_python" -m mn_sdk.host.boot_service --remove "$INSTALL_DIR" || return 1
+    fi
     # Remove only the Rust SDK launcher written by this installer.
     # shellcheck disable=SC2016
     if [ -f "$BIN_DIR/mn-sdk" ] && grep -Fq 'exec "$MN_HOME/venv/bin/mn-sdk"' "$BIN_DIR/mn-sdk"; then
@@ -256,6 +264,11 @@ for destination, binary in (("bin/mn-runtime", "mn-runtime"), ("server.sh", "mn-
     os.chmod(script.name, 0o700)
     os.replace(script.name, target)
 PY_MN_SDK_LAUNCHER
+  if [ "${START_NOW:-N}" = Y ] && [ "$(uname -s)" = Linux ] && [ -d /run/systemd/system ]; then
+    function mn_start_installed_runtime() {
+      mn_run_runtime_start_command "$VENV_DIR/bin/python" -m mn_sdk.host.boot_service --start "$INSTALL_DIR"
+    }
+  fi
   function runtime_compose() {
     MN_HOME="$INSTALL_DIR" "$VENV_DIR/bin/mn-runtime" compose -- "$@"
   }

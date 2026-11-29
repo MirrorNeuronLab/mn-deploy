@@ -1444,6 +1444,10 @@ function mn_begin_runtime_install() {
   mn_print_stage_result "Container engine" "Podman ready"
 }
 
+function mn_start_installed_runtime() {
+  mn_run_runtime_start_command "$BIN_DIR/mn-runtime" start
+}
+
 function mn_finish_runtime_install() {
   if [ "$START_NOW" = "Y" ]; then
     if [ "$INSTALL_REDIS" = "Y" ] || [ "$INSTALL_CONTEXT_ENGINE" = "Y" ]; then
@@ -1460,7 +1464,7 @@ function mn_finish_runtime_install() {
     if [ "$MN_INSTALL_MODE" = local ]; then
       "$BIN_DIR/mn-runtime" stop >/dev/null 2>&1 || true
     fi
-    mn_run_runtime_start_command "$BIN_DIR/mn-runtime" start || return 1
+    mn_start_installed_runtime || return 1
     mn_verify_runtime_listener || return 1
     mn_print_stage_result "Runtime verification" "Ready"
   else
