@@ -161,7 +161,7 @@ RUNTIME_COMPOSE_ENV="${INSTALL_DIR}/docker-compose.env"
 PODMAN_CLEANUP_MACHINE=""
 
 if [ "$(uname -s)" = Linux ] && [ -x "$VENV_DIR/bin/python" ] &&
-   "$VENV_DIR/bin/python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
+  "$VENV_DIR/bin/python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
   "$VENV_DIR/bin/python" -m mn_sdk.host.boot_service --remove "$INSTALL_DIR"
 fi
 

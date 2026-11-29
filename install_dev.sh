@@ -227,7 +227,7 @@ function mn_dev_configure_installed_runtime() {
     mn_configure_installed_runtime || return 1
     local previous_python="${MN_DEV_SDK_BACKUP:-}/venv/bin/python"
     if [ -n "${MN_DEV_SDK_BACKUP:-}" ] && [ -x "$previous_python" ] &&
-       "$previous_python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
+      "$previous_python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
       "$previous_python" -m mn_sdk.host.boot_service --remove "$INSTALL_DIR" || return 1
     fi
     # Remove only the Rust SDK launcher written by this installer.
