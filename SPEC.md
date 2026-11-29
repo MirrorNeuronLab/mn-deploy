@@ -38,7 +38,7 @@ This specification applies only to deployment assets in this repository.
 - `scripts/preapare_dev.sh` prepares Podman and the source-build WASI toolchain. Its stdout is the SDK directory. `--wasi-only` prepares the toolchain for client builds. `--wasi-path` checks existing tools read-only and prints the SDK directory.
 - `uninstall.sh`: remove installed MirrorNeuron components and selected state.
 - `server.sh`: start, stop, and inspect installed services.
-- `prepare_cluster.sh`: prepare cluster-facing deployment configuration.
+- `scripts/prepare_cluster.sh` can override a runtime endpoint for cluster tests.
 - `save_install_support.sh`: snapshot release support under a version.
 - `scripts/publish.sh COMPONENT` publishes a selected component to GAR.
 - `scripts/artifacts.sh` builds client artifacts and validates release tags and archives.
@@ -253,14 +253,16 @@ Preview never prepares an environment or installs dependencies.
 - Credentials and tokens come from the environment or approved credential
   mechanisms and stay out of installer diagnostics. After successful startup,
   the installer prints `mn node add <LAN-IP> --token <TOKEN>` with the persisted
-  runtime control token. A published Core LAN listener supplies the endpoint.
-  If none is reported, the installer uses the configured or detected LAN
-  address and explains how to enable LAN access and confirm the port.
-  The installer and cluster preparation share interface detection. They prefer
-  IPv4 on an active LAN interface and skip tunnel and container addresses.
+  runtime control token. The installed SDK selects its LAN address and brings
+  up the listener during normal startup, including the first start after
+  `--no-start`. The Rust SDK skips tunnels and container interfaces and
+  preserves the local client endpoint.
+- The installer verifies the SDK's advertised address and port against the
+  published Core gRPC sockets before printing a join command. An advertised
+  listener missing from Podman fails startup verification. A local-only runtime
+  completes installation without offering a peer command.
 - The default gRPC port (`55051`) is implicit in the displayed add-node
-  command. Other ports are included with `--grpc-port`. If LAN setup selects
-  a different port, clients use the port it reports.
+  command. Other published ports are included with `--grpc-port`.
 - Downloaded artifacts and metadata are validated where checksums/signatures or
   version checks are part of the release flow.
 - Federation joins remain opt-in and visibly reported. LiteLLM must be

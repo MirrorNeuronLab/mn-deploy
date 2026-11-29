@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-detect_lan_ip() {
-  command -v python3 >/dev/null 2>&1 || return 0
-  # Use the same detector that prints the installer's connection command.
-  # shellcheck source=install.sh
-  source "$(dirname "${BASH_SOURCE[0]}")/install.sh"
-  mn_runtime_endpoint python3 --lan-ip
-}
-
 syncthing_gui_port() {
   if [ -n "${MN_SYNCTHING_GUI_PORT:-}" ]; then
     printf '%s\n' "$MN_SYNCTHING_GUI_PORT"
@@ -58,17 +50,10 @@ wait_for_syncthing_gui_port_release() {
 }
 
 advertise_host="${MN_NETWORK_ADVERTISE_HOST:-${1:-}}"
-if [ -z "$advertise_host" ]; then
-  advertise_host="$(detect_lan_ip)"
-fi
-if [ -z "$advertise_host" ]; then
-  echo "Could not infer MN_NETWORK_ADVERTISE_HOST; set it or pass the host as the first argument." >&2
-  exit 1
-fi
-
 runtime_home="${MN_HOME:-${HOME:-}/.mn}"
 runtime_metadata="$runtime_home/install_metadata.json"
-start_env=("MN_NETWORK_ADVERTISE_HOST=$advertise_host")
+start_env=()
+if [ -n "$advertise_host" ]; then start_env+=("MN_NETWORK_ADVERTISE_HOST=$advertise_host"); fi
 runtime=(mn runtime)
 lan_bind=""
 sdk_backend=""
@@ -83,14 +68,12 @@ if [ "$sdk_backend" = "rust" ]; then
   # A hostname can be advertised through DNS. Podman's listener needs a
   # concrete local IP. Keep the existing loopback endpoint for local clients.
   lan_bind="${MN_GRPC_LAN_BIND_HOST:-}"
-  if [ -z "$lan_bind" ]; then
-    if python3 -c 'import ipaddress, sys; ipaddress.ip_address(sys.argv[1])' "$advertise_host" 2>/dev/null; then
-      lan_bind="$advertise_host"
-    else
-      lan_bind="$(detect_lan_ip)"
-    fi
+  if [ -z "$lan_bind" ] && [ -n "$advertise_host" ] &&
+    python3 -c 'import ipaddress, sys; ipaddress.ip_address(sys.argv[1])' "$advertise_host" 2>/dev/null; then
+    lan_bind="$advertise_host"
   fi
-  python3 - "$lan_bind" <<'PY'
+  if [ -n "$lan_bind" ]; then
+    python3 - "$lan_bind" <<'PY_BIND'
 import ipaddress
 import sys
 
@@ -100,8 +83,9 @@ except ValueError:
     sys.exit("Set MN_GRPC_LAN_BIND_HOST to the local LAN IP.")
 if ip.is_unspecified or ip.is_loopback or ip.is_multicast:
     sys.exit("Set MN_GRPC_LAN_BIND_HOST to the local LAN IP.")
-PY
-  start_env+=("MN_GRPC_LAN_BIND_HOST=$lan_bind")
+PY_BIND
+    start_env+=("MN_GRPC_LAN_BIND_HOST=$lan_bind")
+  fi
   runtime=("$runtime_home/bin/mn-runtime")
 else
   start_env+=(
@@ -117,7 +101,7 @@ configured_syncthing_gui_port="$(syncthing_gui_port)"
 if [ -n "$configured_syncthing_gui_port" ]; then
   wait_for_syncthing_gui_port_release "$configured_syncthing_gui_port"
 fi
-env "${start_env[@]}" "${runtime[@]}" start || {
+env ${start_env[@]+"${start_env[@]}"} "${runtime[@]}" start || {
   status=$?
   if [ "$sdk_backend" = "rust" ]; then
     echo "LAN startup failed. Restarting with the last saved runtime settings." >&2
@@ -131,18 +115,18 @@ env "${start_env[@]}" "${runtime[@]}" start || {
 
 bindings="$(podman port mirror-neuron-core 50051)"
 printf '%s\n' "$bindings"
-if [ -n "$lan_bind" ]; then
-  python3 - "$lan_bind" "$bindings" <<'PY'
+python3 - "$lan_bind" "$bindings" <<'PY'
 import ipaddress
 import sys
 
-requested = ipaddress.ip_address(sys.argv[1])
+requested = ipaddress.ip_address(sys.argv[1]) if sys.argv[1] else None
 for binding in sys.argv[2].splitlines():
     host, _, port = binding.rpartition(":")
     ip = ipaddress.ip_address(host.strip("[]"))
-    if port.isdigit() and (ip == requested or (ip.version == requested.version and ip.is_unspecified)):
+    if not port.isdigit() or ip.is_loopback or ip.is_link_local or ip.is_multicast:
+        continue
+    if requested is None or ip == requested or (ip.version == requested.version and ip.is_unspecified):
         break
 else:
     sys.exit("Core did not publish the requested LAN interface. Check the installed mn-sdk runtime and Podman port mappings.")
 PY
-fi

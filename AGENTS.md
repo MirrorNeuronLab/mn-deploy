@@ -17,7 +17,7 @@ installation or cleanup.
 - `scripts/preapare_dev.sh`: developer WASI toolchain setup.
 - `uninstall.sh`: runtime and installed-component removal.
 - `server.sh`: installed local service lifecycle.
-- `setup.sh`, `prepare_cluster.sh`: local/cluster preparation.
+- `setup.sh` prepares the local environment. `scripts/prepare_cluster.sh` is a cluster test helper.
 - `docker-compose.yml`: current runtime service template.
 - `install_support/<version>/`: immutable release snapshots consumed by
   versioned/URL installs.

@@ -83,6 +83,7 @@ MN_INSTALL_VERBOSE="${MN_INSTALL_VERBOSE:-N}"
 MN_INSTALL_RESET="N"
 MN_INSTALL_DETECT_ONLY="N"
 MN_INSTALL_START_PODMAN="N"
+MN_INSTALL_CONNECT_COMMAND=""
 MN_NO_RUNTIME="N"
 MN_RUNTIME_ONLY="N"
 MN_INSTALL_ROLE="full"
@@ -1056,182 +1057,88 @@ function mn_print_cli_verification_prompt() {
   print_detail "Command help: mn --help"
 }
 
-# With an install directory, print its connection command. Cluster preparation
-# uses --lan-ip with the system Python to discover the host before startup.
+# The runtime owns interface selection. Report its advertised endpoint only
+# after checking that Podman published Core on the same interface and port.
 function mn_runtime_endpoint() {
-  local python="$1"
-  shift
-  # Minimal login shells can omit the system network tools from PATH.
-  PATH="$PATH:/usr/sbin:/sbin" "$python" - "$@" <<'PY_ENDPOINT'
-from ipaddress import IPv6Address, ip_address
-import os
+  "$1" - "$2" <<'PY_ENDPOINT'
+from ipaddress import ip_address
 from pathlib import Path
-import re
 import shlex
-import socket
 import subprocess
 import sys
-
-
-def is_network_ip(address, *, allow_link_local=True):
-    if isinstance(address, IPv6Address):
-        address = address.ipv4_mapped or address
-    return (
-        not address.is_loopback
-        and not address.is_unspecified
-        and not address.is_multicast
-        and (allow_link_local or not address.is_link_local)
-    )
-
-
-def lan_address(value):
-    try:
-        address = ip_address(value)
-    except ValueError:
-        return None
-    return address if is_network_ip(address, allow_link_local=False) else None
-
-
-def detect_lan_ip():
-    virtual = ("docker", "podman", "br-", "veth", "virbr", "cni", "vmnet", "vboxnet",
-               "tailscale", "utun", "ipsec", "tun", "tap", "wg")
-    interfaces_seen = False
-    for command in (["ifconfig"], ["ip", "addr", "show", "up"]):
-        try:
-            output = subprocess.run(
-                command, capture_output=True, text=True, check=True, timeout=3,
-            ).stdout
-        except (OSError, subprocess.SubprocessError):
-            continue
-        addresses = []
-        for block in re.split(r"\n(?=\S)", output.strip()):
-            header = block.partition("\n")[0]
-            flags = header.partition("<")[2].partition(">")[0].split(",")
-            if not flags[0]:
-                continue
-            interfaces_seen = True
-            # ip prefixes the name with an index and may append @parent.
-            name = re.sub(r"^\d+:\s*", "", header).split(":", 1)[0].split("@", 1)[0]
-            if (
-                name.startswith(virtual)
-                or "UP" not in flags
-                or {"LOOPBACK", "POINTOPOINT", "NO-CARRIER"}.intersection(flags)
-                or "status: inactive" in block
-            ):
-                continue
-            for value in re.findall(r"^\s+inet6?\s+([^/%\s]+)", block, re.MULTILINE):
-                address = lan_address(value)
-                if address is not None:
-                    addresses.append(address)
-        if addresses:
-            # Keep interface order for ties, as in the Python SDK.
-            return str(min(addresses, key=lambda ip: (ip.version, not ip.is_private)))
-
-    # With no interface inventory, ask the kernel for an egress address.
-    # A known tunnel or container-only inventory has no LAN address to offer.
-    if interfaces_seen:
-        return ""
-    for family, destination in (
-        (socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1"),
-    ):
-        try:
-            with socket.socket(family, socket.SOCK_DGRAM) as probe:
-                probe.connect((destination, 1))
-                address = lan_address(probe.getsockname()[0])
-        except OSError:
-            continue
-        if address is not None:
-            return str(address)
-    return ""
-
-
-if sys.argv[1] == "--lan-ip":
-    print(detect_lan_ip())
-    sys.exit()
 
 from mn_sdk_shared.config.loaders import read_env_file
 from mn_sdk_shared.runtime.connection import DEFAULT_PORT, normalize_target, read_object
 
-def is_network_host(host):
-    try:
-        return is_network_ip(ip_address(host.strip("[]")))
-    except ValueError:
-        name = host.lower().rstrip(".")
-        return (
-            bool(name)
-            and name not in {"localhost", "localhost.localdomain"}
-            and not name.endswith(".localhost")
-        )
-
 home = Path(sys.argv[1])
+settings = read_env_file(home / "docker-compose.env")
 grpc = read_object(home / "runtime-endpoints.json")["grpc"]
-compose_env = read_env_file(home / "docker-compose.env")
-
-def setting(name):
-    return (os.environ.get(name) or compose_env.get(name) or "").strip()
-
-# The local client target and a LAN advertisement can both differ from the
-# host port Podman actually published for the Core container.
+bind = settings.get("MN_GRPC_LAN_BIND_HOST", "")
+if bind == "off":
+    raise SystemExit(2)
+if bind in ("", "auto"):
+    bind = settings.get("MN_GRPC_LAN_DETECTED_HOST", "")
+host = (settings.get("MN_NETWORK_ADVERTISE_HOST") or bind or grpc["host"]).strip("[]")
 try:
-    publication = subprocess.check_output(
-        ["podman", "port", "mirror-neuron-core", "50051/tcp"], text=True, timeout=5,
-    )
-except (OSError, subprocess.SubprocessError):
-    publication = ""
-listeners = []
+    address = ip_address(host)
+except ValueError:
+    address = None
+name = host.lower().rstrip(".")
+if name in ("", "localhost", "localhost.localdomain") or name.endswith(".localhost") or (
+    address and (address.is_loopback or address.is_unspecified or address.is_link_local or address.is_multicast)
+):
+    raise SystemExit(3 if bind else 2)
+interface = ip_address(bind.strip("[]")) if bind else address
+port = int(settings.get("MN_GRPC_ADVERTISE_PORT") or grpc["port"])
+publication = subprocess.check_output(
+    ["podman", "port", "mirror-neuron-core", "50051/tcp"], text=True, timeout=5,
+)
 for line in publication.splitlines():
-    address, _, number = line.strip().rpartition(":")
+    value, _, number = line.strip().rpartition(":")
     try:
-        ip = ip_address(address.strip("[]"))
-        published_port = int(number)
+        listener = ip_address(value.strip("[]"))
     except ValueError:
         continue
-    if 0 < published_port < 65536 and (ip.is_unspecified or is_network_ip(ip)):
-        listeners.append((ip, published_port))
-hosts = (
-    setting("MN_NETWORK_ADVERTISE_HOST"),
-    setting("MN_GRPC_LAN_BIND_HOST"),
-    grpc["host"].strip(),
-    setting("MN_GRPC_BIND_HOST"),
-)
-host = next((value for value in hosts if is_network_host(value)), "")
-if listeners:
-    matching = (listener for listener in listeners if str(listener[0]) == host.strip("[]"))
-    address, port = next(matching, listeners[0])
-    if not address.is_unspecified:
-        host = str(address)
+    if number != str(port) or listener.is_loopback or listener.is_link_local or listener.is_multicast:
+        continue
+    if listener.is_unspecified:
+        if interface is None or listener.version == interface.version:
+            break
+    elif listener == interface or (
+        interface is None and str(listener) == settings.get("MN_GRPC_BIND_HOST", "").strip("[]")
+    ):
+        break
 else:
-    port = int(setting("MN_GRPC_ADVERTISE_PORT") or grpc["port"])
-host = host or detect_lan_ip()
-if not host:
-    raise SystemExit(2)
-if ":" in host and not host.startswith("["):
-    host = f"[{host}]"
-host = normalize_target(host, port).rsplit(":", 1)[0]
+    raise SystemExit(3)
+
+host = normalize_target(f"[{host}]" if ":" in host else host, port).rsplit(":", 1)[0]
 token = (home / "runtime.token").read_text(encoding="utf-8").strip()
 if not token:
     raise SystemExit(1)
-
 command = ["mn", "node", "add", host]
 if port != DEFAULT_PORT:
     command.extend(["--grpc-port", str(port)])
 command.extend(["--token", token])
-if not listeners:
-    print("  For LAN access, run prepare_cluster.sh on this host (on both runtime hosts for federation).")
-    print(f"  If it publishes a LAN port other than {port}, use that port with --grpc-port.")
 print("  Connect to this runtime")
 print(f"    {shlex.join(command)}")
 PY_ENDPOINT
 }
 
-function mn_print_runtime_connect_command() {
+function mn_verify_runtime_listener() {
   local status=0
-  mn_runtime_endpoint "$VENV_DIR/bin/python" "$INSTALL_DIR" >&3 2>/dev/null || status=$?
-  if [ "$status" -eq 2 ]; then
-    print_warning "No LAN IP detected. Connect this host to a network or set MN_NETWORK_ADVERTISE_HOST to the address clients should use."
-  elif [ "$status" -ne 0 ]; then
-    print_warning "Could not display the runtime connection command. Check ${INSTALL_DIR}/runtime-endpoints.json and ${INSTALL_DIR}/runtime.token."
-  fi
+  MN_INSTALL_CONNECT_COMMAND="$(mn_runtime_endpoint "$VENV_DIR/bin/python" "$INSTALL_DIR" 2>/dev/null)" || status=$?
+  case "$status" in
+  0) ;;
+  2) print_warning "No LAN endpoint advertised. This runtime is available locally." ;;
+  3)
+    print_error "Core did not publish its advertised LAN address and port. Check podman port mirror-neuron-core 50051/tcp and the network settings in ${INSTALL_DIR}/docker-compose.env."
+    return 1
+    ;;
+  *)
+    print_error "Could not verify the Core LAN endpoint. Check podman port mirror-neuron-core 50051/tcp and the runtime configuration in ${INSTALL_DIR}."
+    return 1
+    ;;
+  esac
 }
 
 function mn_print_install_complete() {
@@ -1269,8 +1176,8 @@ function mn_print_install_complete() {
     fi
   fi
   mn_print_cli_verification_prompt
-  if [ "$MN_NO_RUNTIME" != "Y" ] && [ "$START_NOW" = "Y" ]; then
-    mn_print_runtime_connect_command
+  if [ -n "$MN_INSTALL_CONNECT_COMMAND" ]; then
+    printf '%s\n' "$MN_INSTALL_CONNECT_COMMAND" >&3
   fi
 }
 
@@ -1286,10 +1193,12 @@ function mn_read_env_value() {
 
 function mn_restore_federation_settings() {
   local config="$1" key value
-  [ -n "${MN_GRPC_LAN_BIND_HOST:-$(mn_read_env_value "$config" MN_GRPC_LAN_BIND_HOST)}" ] || return 0
-  # Keep an opted-in LAN listener and the hosts it advertises when replacing
-  # the Compose file. Explicit installer environment values take precedence.
-  for key in MN_GRPC_LAN_BIND_HOST MN_GRPC_ADVERTISE_PORT MN_NETWORK_ADVERTISE_HOST \
+  [ -n "${MN_GRPC_LAN_BIND_HOST:-$(mn_read_env_value "$config" MN_GRPC_LAN_BIND_HOST)}" ] ||
+    [ -n "$(mn_read_env_value "$config" MN_GRPC_LAN_DETECTED_HOST)" ] || return 0
+  # Preserve the runtime's selected port and advertisements across reinstalls.
+  # An explicit installer environment setting takes precedence.
+  for key in MN_GRPC_LAN_BIND_HOST MN_GRPC_LAN_DETECTED_HOST MN_GRPC_ADVERTISE_PORT MN_NETWORK_ADVERTISE_HOST \
+    MN_GRPC_PORT \
     MN_NATIVE_SDK_GRPC_ADVERTISE_HOST MN_LITELLM_ADVERTISE_HOST \
     MN_SYNCTHING_ADVERTISE_HOST MN_SYNCTHING_API_KEY; do
     if [ -z "${!key+x}" ]; then
@@ -1552,6 +1461,7 @@ function mn_finish_runtime_install() {
       "$BIN_DIR/mn-runtime" stop >/dev/null 2>&1 || true
     fi
     mn_run_runtime_start_command "$BIN_DIR/mn-runtime" start || return 1
+    mn_verify_runtime_listener || return 1
     mn_print_stage_result "Runtime verification" "Ready"
   else
     printf '  ○ %-22s Skipped (--no-start)\n' "Runtime verification" >&3
@@ -3913,6 +3823,7 @@ MN_CONTEXT_TOKEN_COUNTER_FACTORY=${MN_CONTEXT_TOKEN_COUNTER_FACTORY:-}
 MN_LLM_MODEL_RUNNER_MODEL=${MN_LLM_MODEL_RUNNER_MODEL:-$MN_DEFAULT_LLM_MODEL_RUNNER_MODEL}
 MN_GRPC_BIND_HOST=${MN_GRPC_BIND_HOST:-127.0.0.1}
 MN_GRPC_LAN_BIND_HOST=${MN_GRPC_LAN_BIND_HOST:-}
+MN_GRPC_LAN_DETECTED_HOST=${MN_GRPC_LAN_DETECTED_HOST:-}
 MN_NETWORK_ADVERTISE_HOST=${MN_NETWORK_ADVERTISE_HOST:-}
 MN_LITELLM_ADVERTISE_HOST=${MN_LITELLM_ADVERTISE_HOST:-}
 MN_SYNCTHING_ADVERTISE_HOST=${MN_SYNCTHING_ADVERTISE_HOST:-}

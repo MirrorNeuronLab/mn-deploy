@@ -12,8 +12,8 @@ was skipped. One completion message gives a primary `Next:`
 command that also loads the current shell's environment. A connected client
 reinstall suggests `mn node list`; a new client suggests connection setup.
 After runtime startup, the installer prints `mn node add <LAN-IP> --token <TOKEN>`
-with the runtime's own token. If Core listens only on loopback, the installer
-also explains how to enable LAN access before using the command.
+with the runtime's own token after verifying its advertised LAN port against
+Podman. A local-only runtime reports that it is available locally.
 
 ```bash
 ./install.sh --help                     # Common choices and examples
@@ -281,20 +281,20 @@ Install the local runtime:
 ./install.sh
 ```
 
-The connection command uses the published Core LAN address and port when
-available. Otherwise, it uses the configured or detected LAN address and
-the configured gRPC port. It includes `--grpc-port` for ports other than
-`55051`. Treat this command as a credential because it contains the token from
-`$MN_HOME/runtime.token`.
+Both installers start the runtime with LAN access when the host has an active
+LAN interface. With `--no-start`, the runtime configures its listener on the
+first `mn runtime start`. To join two hosts, run the connection command printed
+on the peer from the other host. It contains the peer's `$MN_HOME/runtime.token`
+and includes `--grpc-port` when the published port differs from `55051`.
 
-To enable LAN federation between Rust SDK installations, run
-`bash prepare_cluster.sh` on each host. It uses the same address detection as
-the installer. Both prefer IPv4 on an active LAN interface and skip VPN tunnels
-and container networks. To choose a particular interface on a multihomed host,
-pass its IP as the first argument. The script restarts the runtime and checks
-the published interface. Local CLI and API clients retain
-their loopback endpoint. On macOS, Podman Machine needs a separate LAN port.
-Set `MN_GRPC_ADVERTISE_PORT` to choose it or use the port the script reports.
+The Rust SDK selects the LAN interface on each start, skips tunnel and container
+interfaces, and keeps a separate loopback endpoint for local clients.
+Podman Machine on macOS uses a distinct port for the LAN listener. The runtime
+saves that port for subsequent starts. To pin the address on a multihomed host,
+set `MN_GRPC_LAN_BIND_HOST` to the interface IP when starting the runtime.
+Use `MN_GRPC_ADVERTISE_PORT` for a specific LAN port, or
+`MN_GRPC_LAN_BIND_HOST=off` for local-only operation with the default loopback
+bind. Check the active publication with `podman port mirror-neuron-core 50051/tcp`.
 
 Install a specific release:
 
