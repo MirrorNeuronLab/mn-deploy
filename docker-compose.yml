@@ -275,6 +275,7 @@ services:
     image: mirror-neuron-core:latest
     container_name: mirror-neuron-core
     restart: unless-stopped
+    oom_score_adj: ${MN_CORE_OOM_SCORE_ADJ:-0}
     expose:
       - "50051"
       - "${MN_ARTIFACT_PORT:-55660}"

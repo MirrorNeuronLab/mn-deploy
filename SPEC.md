@@ -2,6 +2,11 @@
 
 ## Current contracts
 
+Core's Compose service records `MN_CORE_OOM_SCORE_ADJ` explicitly. The new SDK's
+Linux boot helper persists the user service's inherited OOM score floor before
+startup. Manual Core restarts retain that OCI setting, allowing rootless Podman
+exec from the SDK service without lowering its inherited OOM score.
+
 Current installation uses explicit component pins and current release-index fingerprints (`v2:`). Historical unified-tag inference, fingerprint recovery, shell-profile migration, retired inline-watchdog matching, and host-BEAM PID cleanup are removed. Historical support snapshots are immutable release artifacts and are not modified by this source change.
 
 Backward compatibility and automatic migration of obsolete state are unsupported.
