@@ -6,7 +6,9 @@ import yaml
 
 
 def test_startup_applies_lan_only_policy_before_serving():
-    compose = yaml.safe_load((Path(__file__).parents[1] / "docker-compose.yml").read_text())
+    compose = yaml.safe_load(
+        (Path(__file__).parents[1] / "docker-compose.yml").read_text()
+    )
     service = compose["services"]["syncthing"]
     startup, serve = service["entrypoint"][-1].split("exec /bin/entrypoint.sh", 1)
     assert "/bin/syncthing serve" in serve
