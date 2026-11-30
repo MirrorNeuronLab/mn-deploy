@@ -908,3 +908,9 @@ and both native gateways, including assets, video streaming and WebSockets.
 `./install_dev.sh --use-experimental-sdk --no-start` builds the Rust-based `mn-sdk`, its Python authoring interface and its native host lifecycle commands. Local mode reads the sibling `mn-sdk` checkout. GitHub mode builds the selected source ref. Omit the flag to use the existing Python SDK.
 
 The experimental source install reads agent templates from the portable catalog. It installs executable handler factories and the selected WIT skill providers into the host environment. GitHub mode keeps the skill checkout under its commit ID. When Membrane is enabled, the installer includes its gRPC client for source indexing and review memory.
+
+The Rust runtime verifies its authenticated native SDK before starting Core.
+When another installation occupies the default native SDK, API or Web UI port,
+it selects and saves free host ports and updates Core's native proxy destination.
+Explicit port environment values and custom configured ports remain fixed.
+The completion message reads the saved Web UI address and port.

@@ -1160,7 +1160,10 @@ function mn_print_install_complete() {
       print_success "OtterDesk installed ($((SECONDS - MN_INSTALL_STARTED))s)."
     fi
     if [ "${INSTALL_WEB_UI:-N}" = "Y" ] && [ "$START_NOW" = "Y" ]; then
-      printf '  Web UI: http://%s:%s\n' "${MN_WEB_UI_HOST:-localhost}" "${MN_WEB_UI_PORT:-55173}" >&3
+      local web_ui_host web_ui_port
+      web_ui_host="$(mn_read_env_value "$INSTALL_DIR/docker-compose.env" MN_WEB_UI_HOST)"
+      web_ui_port="$(mn_read_env_value "$INSTALL_DIR/docker-compose.env" MN_WEB_UI_PORT)"
+      printf '  Web UI: http://%s:%s\n' "${web_ui_host:-${MN_WEB_UI_HOST:-localhost}}" "${web_ui_port:-${MN_WEB_UI_PORT:-55173}}" >&3
     fi
     if [ "${INSTALL_CLI:-Y}" = "Y" ]; then
       if [ "$START_NOW" = "Y" ]; then

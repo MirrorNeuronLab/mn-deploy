@@ -530,3 +530,10 @@ Xcode or gcloud. Existing immutable install-support snapshots remain unchanged.
 
 The developer-only `--use-experiemental-sdk` option selects the `mn-sdk` host and Python authoring interface for the complete runtime installation. It requires a runtime source installation and applies to local and GitHub modes.
 Executable agent factories and host-backed WIT skills install into the selected SDK environment. GitHub mode pins the skills checkout by commit. Membrane-enabled installations include its gRPC client for document and review memory.
+
+The experimental Rust lifecycle verifies the native SDK credential and installation
+identity before Compose startup. Default native SDK, API and Web UI host ports
+may move when occupied by another installation; the lifecycle saves its choices
+and updates the native proxy's host destination while retaining its container port.
+Explicit port environment values and custom configured ports remain fixed.
+Installer completion reports the saved Web UI address and port.
