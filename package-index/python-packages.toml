@@ -91,43 +91,6 @@ binary_default = true
 source_hash = "v2:965c50909bb8bac91109c003a468be8ed19a6e208bef346b76d9eb170742cf45"
 
 [[packages]]
-name = "mirrorneuron-membrane-python-sdk"
-path = "Membrane/mn-context-engine-python-sdk"
-publish_group = "membrane"
-version = "2.2.2"
-installer_groups = ["membrane-runtime"]
-binary_default = true
-build_formats = ["wheel"]
-source_hash = "v2:185ed6d89968d3ea637ae7be4a7a830e4821b9fa7b96c740310dc248b2f2f312"
-
-[[packages]]
-name = "mn-context-auto-optimizer"
-path = "Membrane/mn-context-auto-optimizer"
-publish_group = "membrane"
-version = "1.3.62"
-installer_groups = ["membrane-tools"]
-binary_default = false
-source_hash = "v2:c04d6676bb9360079dfe71db29b5e64001a806ada18313caf03c76b43ddc0718"
-
-[[packages]]
-name = "mn-context-source-code"
-path = "Membrane/mn-context-source-code"
-publish_group = "membrane"
-version = "0.1.8"
-installer_groups = ["membrane-tools"]
-binary_default = false
-source_hash = "v2:f846ff1c0cf0baa4a26c253191cf47081cdfe5aebfaf7edfcec19e3e54f2533b"
-
-[[packages]]
-name = "mn-context-auto-optimizer-benchmark"
-path = "Membrane/mn-context-auto-optimizer-benchmark"
-publish_group = "membrane"
-version = "1.3.65"
-installer_groups = ["membrane-tools"]
-binary_default = false
-source_hash = "v2:c209749aa414d6c54b5939ed5ab7fc9a27e606dea4fcac9cdfca4270c04e9f31"
-
-[[packages]]
 name = "mirrorneuron-actor-review-skill"
 path = "mn-skills/actor_review_skill"
 publish_group = "skill"

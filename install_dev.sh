@@ -112,7 +112,9 @@ function mn_configure_install_mode() {
 function mn_install_experimental_sdk() (
   local checkout=$1
   local agent_root=$2
-  local skills_root=$3 context_client=$4 manifest
+  # Membrane's client ships inside the mn-sdk wheel as a WIT component; the
+  # context extra only adds its wasmtime host.
+  local skills_root=$3 context=$4 manifest
   manifest="$(mn_experimental_sdk_manifest "$checkout")" || return 1
   sdk_target="$(mktemp -d "${TMPDIR:-/tmp}/mn-sdk-build.XXXXXXXX")" || return 1
   trap 'rm -rf -- "$sdk_target"' EXIT
@@ -129,17 +131,14 @@ function mn_install_experimental_sdk() (
   "$VENV_DIR/bin/python" -m pip wheel --no-deps --wheel-dir "$sdk_target/wheels" "$checkout/python" || exit 1
   local -a sdk_wheels=("$sdk_target/wheels"/mn_sdk-*.whl)
   [ "${#sdk_wheels[@]}" -eq 1 ] && [ -f "${sdk_wheels[0]}" ] || exit 1
-  "$VENV_DIR/bin/python" -m pip install "${sdk_wheels[0]}[source-providers]" || exit 1
+  local sdk_extras=source-providers
+  if [ "$context" = Y ]; then sdk_extras+=",context"; fi
+  "$VENV_DIR/bin/python" -m pip install "${sdk_wheels[0]}[${sdk_extras}]" || exit 1
   "$VENV_DIR/bin/python" -m mn_sdk.integrations.worker_cli "$checkout" || exit 1
   local wheel_name="${sdk_wheels[0]##*/}"
   install -m 644 "${sdk_wheels[0]}" "$wheel_root/$wheel_name" || exit 1
   printf '%s\n' "$wheel_name" >"$wheel_root/worker-wheel.tmp" || exit 1
   mv -f "$wheel_root/worker-wheel.tmp" "$wheel_root/worker-wheel" || exit 1
-  if [ -n "$context_client" ]; then
-    mkdir -p "$wheel_root/providers" || exit 1
-    "$VENV_DIR/bin/python" -m pip install "$context_client" || exit 1
-    "$VENV_DIR/bin/python" -m pip wheel --no-deps --wheel-dir "$wheel_root/providers" "$context_client" || exit 1
-  fi
   mkdir -p "$VENV_DIR/share" || exit 1
   "$VENV_DIR/bin/mn-sdk" install-agents "$agent_root" "$VENV_DIR/share/mn-agents" || exit 1
   local -a provider_sources=(--agents "$agent_root")
@@ -1665,11 +1664,7 @@ EOF
       local source_dir="$MN_DEV_SDK_BACKUP/source"
       github_clone "https://github.com/MirrorNeuronLab/mn-sdk.git" "$source_dir" || exit 1
       "$MN_PYTHON_BIN" -m venv "$VENV_DIR" || exit 1
-      local context_client=""
-      if [ "$INSTALL_CONTEXT_ENGINE" = Y ]; then
-        context_client="mirrorneuron-membrane-python-sdk[grpc] @ git+$(context_engine_git_url)$(github_ref_suffix)#subdirectory=mn-context-engine-python-sdk"
-      fi
-      mn_install_experimental_sdk "$source_dir" "$(ensure_agent_catalog_root)" "$MN_SKILLS_ROOT" "$context_client"
+      mn_install_experimental_sdk "$source_dir" "$(ensure_agent_catalog_root)" "$MN_SKILLS_ROOT" "$INSTALL_CONTEXT_ENGINE"
     ) || return 1
   else
     print_step "Installing the runtime and selected Python components from GitHub"
@@ -1690,7 +1685,9 @@ EOF
       run_quiet "install-mn-python-sdk-github" "$VENV_DIR/bin/pip" install "${sdk_requirements[@]}"
       run_quiet "install-mn-runtime-github" "$VENV_DIR/bin/pip" install "mirrorneuron-runtime @ git+https://github.com/MirrorNeuronLab/mn-python-sdk.git$(github_ref_suffix)#subdirectory=packages/runtime"
       if [ "$INSTALL_CONTEXT_ENGINE" = "Y" ]; then
-        run_quiet "install-membrane-python-sdk-github" "$VENV_DIR/bin/pip" install "mirrorneuron-membrane-python-sdk @ git+$(context_engine_git_url)$(github_ref_suffix)#subdirectory=mn-context-engine-python-sdk"
+        # mn-python-sdk still imports Membrane's Python client, which exists
+        # only at Membrane's legacy-python tag.
+        run_quiet "install-membrane-python-sdk-github" "$VENV_DIR/bin/pip" install "mirrorneuron-membrane-python-sdk[grpc] @ git+$(context_engine_git_url)@legacy-python#subdirectory=mn-context-engine-python-sdk"
       fi
     ) &
     spinner $! "Setting up virtualenv and installing Python packages"
@@ -2743,7 +2740,9 @@ EOF
       editable_requirements+=(-e "$bindings/wit_authoring")
     fi
     if [ "$INSTALL_CONTEXT_ENGINE" = "Y" ]; then
-      editable_requirements+=(-e "$MEMBRANE_DIR/mn-context-engine-python-sdk")
+      # mn-python-sdk still imports Membrane's Python client, which exists
+      # only at Membrane's legacy-python tag.
+      editable_requirements+=("mirrorneuron-membrane-python-sdk[grpc] @ git+file://${MEMBRANE_DIR}@legacy-python#subdirectory=mn-context-engine-python-sdk")
     fi
     # Runtime-node templates come from the JSON catalog. Only executable Python
     # handler factories need local distributions for import and block locking.
@@ -2791,10 +2790,9 @@ PY_HANDLER_PACKAGES
   if [ "$MN_EXPERIMENTAL_SDK" = Y ]; then
     print_step "Building mn-sdk and its host services from local source"
     "$MN_PYTHON_BIN" -m venv "$VENV_DIR"
-    local skills_root="" context_client=""
+    local skills_root=""
     if [ "$INSTALL_SKILLS" = Y ]; then skills_root="${MN_SKILLS_ROOT:-$SKILLS_DIR}"; fi
-    if [ "$INSTALL_CONTEXT_ENGINE" = Y ]; then context_client="$MEMBRANE_DIR/mn-context-engine-python-sdk[grpc]"; fi
-    mn_install_experimental_sdk "$WORKSPACE_DIR/mn-sdk" "${MN_AGENTS_ROOT:-$AGENTS_DIR}" "$skills_root" "$context_client"
+    mn_install_experimental_sdk "$WORKSPACE_DIR/mn-sdk" "${MN_AGENTS_ROOT:-$AGENTS_DIR}" "$skills_root" "$INSTALL_CONTEXT_ENGINE"
   else
     print_step "Installing Python components from local source"
     (

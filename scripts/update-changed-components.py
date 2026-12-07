@@ -496,7 +496,6 @@ def build_python(workspace, planned, directory):
             env = {
                 **os.environ,
                 "SETUPTOOLS_SCM_PRETEND_VERSION": version,
-                "MEMBRANE_PYTHON_SDK_VERSION": version,
             }
             run(
                 sys.executable,

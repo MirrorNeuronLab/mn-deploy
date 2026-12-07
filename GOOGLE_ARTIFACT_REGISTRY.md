@@ -318,9 +318,8 @@ Each entry in `package-index/python-packages.toml` has:
 - `build_formats`: optional list of build artifacts, defaulting to
   `["sdist", "wheel"]`
 
-`mirrorneuron-membrane-python-sdk` is intentionally `build_formats = ["wheel"]`
-because its custom `mn_build_backend` implements `build_wheel` but not
-`build_sdist`.
+Membrane no longer publishes Python packages; the released
+`mirrorneuron-membrane-python-sdk` wheels stay in the registry for mn-python-sdk.
 
 ## Public Read-Only IAM
 

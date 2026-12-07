@@ -843,10 +843,12 @@ unavailable; errors or lexical/byte estimates never authorize dispatch. Install
 the serving integration in the worker environment before enabling live managed
 turns. Tokenization and context processing must remain on CPU.
 
-The unreleased package inventory includes optional `mn-context-source-code`
-0.1.1 for declared architecture source queries. Local-source resolution uses
-that checkout when requested; `binary_default=false` keeps it out of the default
-install set. A coordinated publication is still required for binary workers.
+Membrane no longer contains Python packages. mn-sdk ships Membrane's client
+logic as a WIT component inside its own wheel, so the experimental install adds
+only the `context` extra (wasmtime). mn-python-sdk still depends on the
+published `mirrorneuron-membrane-python-sdk` 2.2.x; local installs of that SDK
+build it from Membrane's `legacy-python` tag. The package index no longer lists
+the Membrane Python SDK, `mn-context-source-code` or the Membrane benchmarks.
 Historical install-support snapshots are unchanged.
 The existing code-search and BEAM-analysis skill checkouts are also registered
 as optional capabilities so declared source-mode dependencies resolve through
