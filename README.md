@@ -151,9 +151,12 @@ or rootful container keeps the machine running.
 
 Podman pulls the public Core and Membrane images, NVIDIA OpenShell gateway
 and Compose provider with anonymous registry credentials. Custom gateway and
-Core images use the caller's registry credentials. Source builds also use the
-caller's credentials for private base images. If a credential helper fails
-before Podman submits the build, the installer retries it anonymously.
+Core images use the caller's registry credentials. Source builds in
+`install_dev.sh` run anonymously by default, so no credential helper (such as
+`gcloud`) is consulted and no `gcloud auth login` is needed. Set
+`MN_BUILD_REGISTRY_AUTH=Y` to use your credentials for private base images; if
+a credential helper then fails before Podman submits the build, the installer
+retries it anonymously.
 
 When a Core or Membrane source build runs on a locally managed macOS Podman
 machine with less than 6 GiB of RAM, the installer uses free guest disk space

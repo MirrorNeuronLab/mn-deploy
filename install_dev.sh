@@ -279,10 +279,17 @@ function mn_preflight_reset() {
   fi
 }
 
-# Custom Dockerfiles may use private base images. Keep the caller's credentials
-# unless Podman fails to read them before submitting the build to the engine.
+# Source Dockerfiles only use public base images, so builds run with an empty
+# auth file by default. Otherwise the Podman remote client asks every configured
+# credential helper (for example gcloud for *.pkg.dev) for credentials and
+# prompts for `gcloud auth login`. MN_BUILD_REGISTRY_AUTH=Y keeps the caller's
+# credentials for private base images, retrying anonymously if they can't be read.
 function mn_build_with_registry_auth() (
   local status
+  if [ "${MN_BUILD_REGISTRY_AUTH:-N}" != Y ]; then
+    mn_anonymous_podman build "$@"
+    return
+  fi
   set -o pipefail
   mn_build_stderr="$(mktemp "${TMPDIR:-/tmp}/mn-podman-build.XXXXXXXX")" || return 1
   trap 'rm -f "$mn_build_stderr"' EXIT
@@ -2032,6 +2039,9 @@ Options:
   MN_HOME=/path         Override the runtime state directory. Defaults to ${HOME}/.mn.
   MN_AGENTS_ROOT=/path  Override the local agent template catalog. Defaults to ${WORKSPACE_DIR}/mn-agents.
   MN_MANAGED_PYTHON=0   Disable uv-managed private Python fallback.
+  MN_BUILD_REGISTRY_AUTH=Y
+                        Use your registry credentials for source image builds
+                        (only for private base images). Default: anonymous.
   -h, --help            Show this help.
 EOF
   }

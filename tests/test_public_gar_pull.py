@@ -258,6 +258,7 @@ mn_build_with_registry_auth --target runtime "a project"
         env={
             **os.environ,
             "REGISTRY_AUTH_FILE": str(caller),
+            "MN_BUILD_REGISTRY_AUTH": "Y",
             "TMPDIR": str(tmp_path),
             "FIRST_STATUS": str(first_status),
             "FIRST_ERROR": first_error,
@@ -276,3 +277,28 @@ mn_build_with_registry_auth --target runtime "a project"
     if result.returncode:
         assert first_error in result.stderr
     assert not list(tmp_path.glob("mn-podman-build.*"))
+
+
+def test_source_build_is_anonymous_by_default(tmp_path):
+    """Local source builds never consult credential helpers such as gcloud."""
+    script = "\n".join(
+        function("mn_anonymous_podman") + function("mn_build_with_registry_auth")
+    )
+    script += r"""
+podman() {
+  [ "$1 $2" = "build --authfile" ] || return 91
+  cat "$3" > "$TMPDIR/auth-used.json"
+  echo build >> "$TMPDIR/calls"
+}
+mn_build_with_registry_auth --target runtime "a project"
+"""
+    caller = tmp_path / "caller.json"
+    caller.write_text('{"credHelpers":{"us-central1-docker.pkg.dev":"gcloud"}}')
+    env = {**os.environ, "REGISTRY_AUTH_FILE": str(caller), "TMPDIR": str(tmp_path)}
+    env.pop("MN_BUILD_REGISTRY_AUTH", None)
+    result = subprocess.run(
+        ["bash", "-euc", script], text=True, capture_output=True, env=env
+    )
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "calls").read_text().splitlines() == ["build"]
+    assert json.loads((tmp_path / "auth-used.json").read_text()) == {"auths": {}}
