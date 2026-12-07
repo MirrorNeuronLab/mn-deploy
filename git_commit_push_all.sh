@@ -144,6 +144,14 @@ sync_branch_before_commit() {
   local remote_ref="refs/remotes/origin/$branch"
   local recovery_stash
 
+  # Bulk publishing only syncs branches that already exist on origin; it never
+  # creates remote branches, so a local-only branch must be handled explicitly.
+  if ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+    echo "error: $branch does not exist on origin (local-only branch)." >&2
+    echo "Next: switch to a published branch (git switch main), or publish it with: git push -u origin $branch" >&2
+    return 1
+  fi
+
   echo "Fetching latest changes and tags for $branch..."
   git fetch --tags origin "$branch"
 
