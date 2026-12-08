@@ -25,10 +25,9 @@ REPOSITORIES=(
   mn-cli
   mn-web-ui
   mn-deploy
-  mn-python-sdk
   mn-client-support
   mn-docs
-  mn-agents
+  mn-motifs
   mn-skills
   MirrorNeuron
   Membrane
@@ -409,25 +408,12 @@ publish_and_verify_gar() {
 }
 
 update_installer_pins() {
-  local setting version package_versions
+  local setting
   for setting in MN_DEFAULT_CORE_VERSION MN_DEFAULT_WEB_UI_VERSION MN_DEFAULT_CLIENT_VERSION MN_DEFAULT_CLI_VERSION MN_DEFAULT_API_VERSION \
     MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION MN_DEFAULT_MEMBRANE_CONTEXT_ENGINE_VERSION \
     MN_DEFAULT_INSTALL_VERSION MN_DEFAULT_INSTALL_SUPPORT_VERSION; do
     set_installer_default_version "$setting" "$TAG"
   done
-  package_versions="$(
-    "$PUBLISH_PYTHON" - "${DEPLOY_DIR}/package-index/python-packages.toml" <<'PYTHON'
-import sys, tomllib
-settings = {"mirrorneuron-python-sdk": "MN_DEFAULT_PYTHON_SDK_VERSION"}
-for package in tomllib.loads(open(sys.argv[1]).read())["packages"]:
-    if package["name"] in settings:
-        print(settings[package["name"]], package["version"])
-PYTHON
-  )" || die "Could not read installer versions from the Python package index."
-  [[ -n "$package_versions" ]] || die "No installer versions found in the Python package index."
-  while read -r setting version; do
-    set_installer_default_version "$setting" "v${version}"
-  done <<<"$package_versions"
 }
 
 update_post_release_pins() {
@@ -438,8 +424,7 @@ update_post_release_pins() {
 
 - GAR generic: mn-cli, mn-api and mn-client-support Wasm components at ${TAG}.
 - GAR npm: mirrorneuron-web-ui@${VERSION} in ${NPM_REPOSITORY}.
-- GAR Python: all packages in package-index/python-packages.toml, including
-  mirrorneuron-runtime and mirrorneuron-python-sdk.
+- GAR Python: all packages in package-index/python-packages.toml.
 - GAR generic: signed, notarized mirrorneuron-pc-use for macOS arm64 and x86_64;
   immutable native-source versions in mirrorneuron-binaries/mn-computer-use.
 - GAR Docker: mirror-neuron-core and membrane-context-engine each published

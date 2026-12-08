@@ -5,7 +5,6 @@ dev_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 source "$dev_dir/install.sh"
 if [ "$MN_INSTALL_MODE_EXPLICIT" = N ]; then MN_INSTALL_MODE=local; fi
 MN_BUILD_MEMBRANE=N
-MN_EXPERIMENTAL_SDK=N
 MN_MEMBRANE_BUILD_PREPARED=N
 
 function print_unified_usage() {
@@ -18,7 +17,6 @@ Usage: ./install_dev.sh [--mode local|github] [options]
   --mode github      Clone and build from GitHub. Use --version TAG to pin a release.
   --no-runtime       Build only the Wasm CLI, API and client support.
   --build-membrane   Build the local Membrane checkout with its runtime.
-  --use-experimental-sdk  Install mn-sdk for Rust/Python blueprints and host services.
   --interactive      Choose components and startup interactively.
   --no-start         Prepare services without starting them.
   --help-all         Show the full options for the selected source.
@@ -39,7 +37,7 @@ function print_extended_usage() {
 EOF
 }
 
-function mn_experimental_sdk_manifest() {
+function mn_sdk_manifest() {
   local checkout=$1
   if [ -f "$checkout/rust/Cargo.toml" ]; then
     printf '%s\n' "$checkout/rust/Cargo.toml"
@@ -77,9 +75,7 @@ function mn_configure_install_mode() {
   local arg
   local -a remaining=()
   for arg in ${MN_INSTALL_ARGS[@]+"${MN_INSTALL_ARGS[@]}"}; do
-    if [ "$arg" = --use-experimental-sdk ] || [ "$arg" = --use-experiemental-sdk ]; then
-      MN_EXPERIMENTAL_SDK=Y
-    elif [ "$arg" = --build-membrane ]; then
+    if [ "$arg" = --build-membrane ]; then
       if [ "$MN_INSTALL_START_PODMAN" = Y ] || [ "$MN_INSTALL_DETECT_ONLY" = Y ]; then
         print_error "--build-membrane requires an installation."
         return 1
@@ -90,14 +86,9 @@ function mn_configure_install_mode() {
     fi
   done
   MN_INSTALL_ARGS=(${remaining[@]+"${remaining[@]}"})
-  if [ "$MN_EXPERIMENTAL_SDK" = Y ] && [ "$MN_INSTALL_HELP_REQUESTED" != Y ]; then
-    if [ "$MN_NO_RUNTIME" = Y ] || [ "$MN_INSTALL_START_PODMAN" = Y ] || [ "$MN_INSTALL_DETECT_ONLY" = Y ]; then
-      print_error "--use-experimental-sdk requires a runtime installation."
-      return 1
-    fi
-    if [ "$MN_INSTALL_MODE" = local ]; then
-      mn_experimental_sdk_manifest "$(mn_local_client_root)/mn-sdk" >/dev/null || return 1
-    fi
+  if [ "$MN_INSTALL_HELP_REQUESTED" != Y ] && [ "$MN_INSTALL_MODE" = local ] &&
+    [ "$MN_NO_RUNTIME" != Y ] && [ "$MN_INSTALL_START_PODMAN" != Y ] && [ "$MN_INSTALL_DETECT_ONLY" != Y ]; then
+    mn_sdk_manifest "$(mn_local_client_root)/mn-sdk" >/dev/null || return 1
   fi
   if [ "$MN_INSTALL_HELP_REQUESTED" != Y ] && [ "$MN_BUILD_MEMBRANE" = Y ]; then
     if [ "$MN_NO_RUNTIME" = Y ]; then
@@ -108,14 +99,10 @@ function mn_configure_install_mode() {
   fi
 }
 
-# Install into a fresh virtual environment so switching backends never mixes SDKs.
-function mn_install_experimental_sdk() (
-  local checkout=$1
-  local agent_root=$2
-  # Membrane's client ships inside the mn-sdk wheel as a WIT component; the
-  # context extra only adds its wasmtime host.
-  local skills_root=$3 context=$4 manifest
-  manifest="$(mn_experimental_sdk_manifest "$checkout")" || return 1
+# Build mn-sdk from a checkout into a fresh virtual environment.
+function mn_install_sdk() (
+  local checkout=$1 motifs_root=$2 skills_root=$3 context=$4 manifest
+  manifest="$(mn_sdk_manifest "$checkout")" || return 1
   sdk_target="$(mktemp -d "${TMPDIR:-/tmp}/mn-sdk-build.XXXXXXXX")" || return 1
   trap 'rm -rf -- "$sdk_target"' EXIT
   set -e
@@ -125,30 +112,12 @@ function mn_install_experimental_sdk() (
   for name in mn-sdk mn-runtime mn-native-sdk-grpc; do
     install -m 755 "$sdk_target/release/$name" "$VENV_DIR/bin/$name" || exit 1
   done
-  # Core's Python worker bridge installs this same wheel on the selected node.
-  local wheel_root="$VENV_DIR/share/mn-sdk/wheels"
-  mkdir -p "$wheel_root" || exit 1
   "$VENV_DIR/bin/python" -m pip wheel --no-deps --wheel-dir "$sdk_target/wheels" "$checkout/python" || exit 1
   local -a sdk_wheels=("$sdk_target/wheels"/mn_sdk-*.whl)
   [ "${#sdk_wheels[@]}" -eq 1 ] && [ -f "${sdk_wheels[0]}" ] || exit 1
-  local sdk_extras=source-providers
-  if [ "$context" = Y ]; then sdk_extras+=",context"; fi
-  "$VENV_DIR/bin/python" -m pip install "${sdk_wheels[0]}[${sdk_extras}]" || exit 1
-  "$VENV_DIR/bin/python" -m mn_sdk.integrations.worker_cli "$checkout" || exit 1
-  local wheel_name="${sdk_wheels[0]##*/}"
-  install -m 644 "${sdk_wheels[0]}" "$wheel_root/$wheel_name" || exit 1
-  printf '%s\n' "$wheel_name" >"$wheel_root/worker-wheel.tmp" || exit 1
-  mv -f "$wheel_root/worker-wheel.tmp" "$wheel_root/worker-wheel" || exit 1
-  mkdir -p "$VENV_DIR/share" || exit 1
-  "$VENV_DIR/bin/mn-sdk" install-agents "$agent_root" "$VENV_DIR/share/mn-agents" || exit 1
-  local -a provider_sources=(--agents "$agent_root")
-  if [ -n "$skills_root" ]; then
-    provider_sources+=(--skills "$skills_root")
-    "$VENV_DIR/bin/python" -m pip install --no-deps "$checkout/python/local_connections" || exit 1
-  fi
-  "$VENV_DIR/bin/python" -I -m mn_sdk.integrations.local_providers "${provider_sources[@]}" || exit 1
-  "$VENV_DIR/bin/python" -I -c 'import mn_sdk; from mn_sdk.blueprints import compile_blueprint' || exit 1
-  "$VENV_DIR/bin/mn-runtime" --version >/dev/null
+  mn_install_sdk_environment "${sdk_wheels[0]}" "$motifs_root" "$skills_root" "$context" "$checkout/python/local_connections" || exit 1
+  # Sandbox and container workers need a Linux CLI on Core's Debian baseline.
+  "$VENV_DIR/bin/python" -m mn_sdk.integrations.worker_cli "$checkout"
 )
 
 function mn_github_sdk_skills_root() (
@@ -167,17 +136,6 @@ function mn_github_sdk_skills_root() (
   fi
   printf '%s\n' "$base/$revision"
 )
-
-# An existing supervisor must stop its own children before its venv is replaced.
-function mn_dev_stop_previous_backend() {
-  [ -x "$BIN_DIR/mn-runtime" ] && [ -d "$VENV_DIR" ] || return 0
-  local previous=python requested=python
-  if [ -x "$VENV_DIR/bin/mn-sdk" ] && [ -x "$VENV_DIR/bin/mn-native-sdk-grpc" ]; then previous=rust; fi
-  if [ "$MN_EXPERIMENTAL_SDK" = Y ]; then requested=rust; fi
-  [ "$previous" != "$requested" ] || return 0
-  print_step "Stopping the previous SDK host"
-  MN_HOME="$INSTALL_DIR" "$BIN_DIR/mn-runtime" stop
-}
 
 # Both source modes build the venv at its final path. Python console entry
 # points embed that path. Keep the previous launcher family until verification.
@@ -219,58 +177,6 @@ function mn_dev_commit_sdk_install() {
   trap mn_reset_release_lock EXIT
   rm -rf "$MN_DEV_SDK_BACKUP"
   MN_DEV_SDK_BACKUP=""
-}
-
-function mn_dev_configure_installed_runtime() {
-  if [ "$MN_EXPERIMENTAL_SDK" != Y ]; then
-    mn_configure_installed_runtime || return 1
-    local previous_python="${MN_DEV_SDK_BACKUP:-}/venv/bin/python"
-    if [ -n "${MN_DEV_SDK_BACKUP:-}" ] && [ -x "$previous_python" ] &&
-      "$previous_python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
-      "$previous_python" -m mn_sdk.host.boot_service --remove "$INSTALL_DIR" || return 1
-    fi
-    # Remove only the Rust SDK launcher written by this installer.
-    # shellcheck disable=SC2016
-    if [ -f "$BIN_DIR/mn-sdk" ] && grep -Fq 'exec "$MN_HOME/venv/bin/mn-sdk"' "$BIN_DIR/mn-sdk"; then
-      rm -f "$BIN_DIR/mn-sdk" || return 1
-    fi
-    return 0
-  fi
-  mn_install_wac || return 1
-  export PATH="$BIN_DIR:$PATH"
-  local client_command
-  for client_command in "$INSTALL_DIR"/client-current/bin/*; do
-    [ -e "$client_command" ] || continue
-    client_command="${client_command##*/}"
-    ln -sfn "$BIN_DIR/$client_command" "$VENV_DIR/bin/$client_command"
-  done
-  MN_HOME="$INSTALL_DIR" "$VENV_DIR/bin/mn-runtime" prepare --role "$MN_INSTALL_ROLE" || return 1
-  "$VENV_DIR/bin/python" - "$INSTALL_DIR" <<'PY_MN_SDK_LAUNCHER'
-import os
-from pathlib import Path
-import shlex
-import sys
-import tempfile
-
-home = Path(sys.argv[1]).resolve()
-for destination, binary in (("bin/mn-runtime", "mn-runtime"), ("server.sh", "mn-runtime"), ("bin/mn-sdk", "mn-sdk")):
-    target = home / destination
-    with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as script:
-        script.write("#!/usr/bin/env bash\nset -eu\nexport MN_HOME=" + shlex.quote(str(home))
-                     + '\nexport PATH="$MN_HOME/bin:$PATH"\n'
-                     + 'export MN_AGENTS_ROOT="${MN_AGENTS_ROOT:-$MN_HOME/venv/share/mn-agents}"\n'
-                     + 'exec "$MN_HOME/venv/bin/' + binary + '" "$@"\n')
-    os.chmod(script.name, 0o700)
-    os.replace(script.name, target)
-PY_MN_SDK_LAUNCHER
-  if [ "${START_NOW:-N}" = Y ] && [ "$(uname -s)" = Linux ] && [ -d /run/systemd/system ]; then
-    function mn_start_installed_runtime() {
-      mn_run_runtime_start_command "$VENV_DIR/bin/python" -m mn_sdk.host.boot_service --start "$INSTALL_DIR"
-    }
-  fi
-  function runtime_compose() {
-    MN_HOME="$INSTALL_DIR" "$VENV_DIR/bin/mn-runtime" compose -- "$@"
-  }
 }
 
 function mn_preflight_reset() {
@@ -548,33 +454,6 @@ function mn_stage_client_commands() {
       cp "$target_dir/wasm32-wasip2/release/$command.wasm" "$stage/bin/" || return 1
     fi
   done
-}
-
-# Map SDK packages to their Git subdirectories for source installation.
-function mn_sdk_component_rows() {
-  local PACKAGE_INDEX_FILE="${MN_PACKAGE_INDEX_FILE:-${PACKAGE_INDEX_FILE:-$(mn_script_dir)/package-index/python-packages.toml}}"
-  mn_ensure_python_package_index_file
-  if [ "$#" -eq 0 ]; then set -- sdk; fi
-  "$MN_PYTHON_BIN" - "$PACKAGE_INDEX_FILE" "$@" <<'PYCODE'
-import sys, tomllib
-from pathlib import Path
-packages = tomllib.loads(Path(sys.argv[1]).read_text())["packages"]
-groups = set(sys.argv[2:])
-for package in packages:
-    name = package["name"]
-    if groups.isdisjoint(package.get("installer_groups", [])):
-        continue
-    path = package["path"]
-    # Component names need not share a prefix (for example mn-blueprint-blocks).
-    if path == "mn-python-sdk":
-        continue
-    sdk_component = path.startswith("mn-python-sdk/packages/") and ".." not in Path(path).parts
-    if not sdk_component:
-        raise SystemExit(f"Invalid SDK component source path: {path}")
-    extras = package.get("default_extras") or []
-    suffix = "[" + ",".join(extras) + "]" if extras else ""
-    print(f"{name}\t{path}\t{suffix}")
-PYCODE
 }
 
 run_install_github() {
@@ -902,10 +781,10 @@ EOF
   MEMBRANE_REPO="${MN_MEMBRANE_REPO:-MirrorNeuronLab/Membrane}"
   MEMBRANE_GIT_URL="${MN_MEMBRANE_GIT_URL:-}"
   MEMBRANE_DIR="${MN_MEMBRANE_DIR:-${INSTALL_DIR}/Membrane}"
-  AGENTS_REPO="${MN_AGENTS_REPO:-MirrorNeuronLab/mn-agents}"
-  MN_AGENTS_GIT_URL="${MN_AGENTS_GIT_URL:-}"
-  MN_AGENTS_ROOT="${MN_AGENTS_ROOT:-}"
-  MN_AGENTS_REF="${MN_AGENTS_REF:-}"
+  MOTIFS_REPO="${MN_MOTIFS_REPO:-MirrorNeuronLab/mn-motifs}"
+  MN_MOTIFS_GIT_URL="${MN_MOTIFS_GIT_URL:-}"
+  MN_MOTIFS_ROOT="${MN_MOTIFS_ROOT:-}"
+  MN_MOTIFS_REF="${MN_MOTIFS_REF:-}"
   MN_HOST_HOME_DIR="${MN_HOST_HOME_DIR:-${MN_HOST_MN_DIR:-${INSTALL_DIR}}}"
   MN_HOST_ARTIFACTS_DIR="${MN_HOST_ARTIFACTS_DIR:-${MN_HOST_HOME_DIR}/runs}"
   MN_HOST_BLOB_STORE_DIR="${MN_HOST_BLOB_STORE_DIR:-${MN_HOST_HOME_DIR}/blobs}"
@@ -921,7 +800,6 @@ EOF
   MN_OPENSHELL_MODE="${MN_OPENSHELL_MODE:-lazy}"
   START_NOW="Y"
   REINSTALL="Y"
-  INSTALL_PYTHON_SDK="Y"
   INSTALL_CLI="Y"
   INSTALL_API="Y"
   INSTALL_VERSION="${MN_INSTALL_VERSION:-}"
@@ -948,21 +826,19 @@ Options:
   --redis / --no-redis          Enable or skip Redis Podman setup.
   --context-engine / --no-context-engine
                                 Enable or skip Membrane context engine setup.
-  --use-experimental-sdk        Use the Rust-based SDK and runtime host.
   --build-membrane              Applies only to --mode local. GitHub installs use the released image.
   --openshell / --no-openshell  Allow or disable on-demand OpenShell workers.
   --syncthing / --no-syncthing  Enable or skip Syncthing shared-storage replication.
   --start / --no-start          Start or skip starting MirrorNeuron after install.
-  --python-components LIST      Install only these components: sdk,cli,api.
+  --python-components LIST      Install only these client components: cli,api.
                                 Use all or none as shortcuts.
-  --python-sdk / --no-python-sdk
   --cli / --no-cli
   --api / --no-api
   --skills-git-url URL          Same as MN_SKILLS_GIT_URL.
-  MN_AGENTS_ROOT=/path          Override the local agent template catalog.
-  MN_AGENTS_REPO=OWNER/REPO     Agent template catalog repo. Default: MirrorNeuronLab/mn-agents.
-  MN_AGENTS_GIT_URL=URL         Full agent template catalog Git URL override.
-  MN_AGENTS_REF=REF             Agent template catalog ref. Default: --version or repo default branch.
+  MN_MOTIFS_ROOT=/path          Override the local mn-motifs catalog (workflow, handler and agent templates).
+  MN_MOTIFS_REPO=OWNER/REPO     Motif catalog repo. Default: MirrorNeuronLab/mn-motifs.
+  MN_MOTIFS_GIT_URL=URL         Full motif catalog Git URL override.
+  MN_MOTIFS_REF=REF             Motif catalog ref. Default: --version or repo default branch.
   --python PATH                 Same as MN_PYTHON. Must match Python ${MN_MANAGED_PYTHON_VERSION}.x.
   --no-managed-python           Do not use uv to install a private Python runtime.
   MN_HOME=/path                 Override the runtime state directory. Defaults to ${HOME}/.mn.
@@ -973,7 +849,7 @@ Examples:
   ./$script_name --mode github --no-web-ui
   ./$script_name --mode github --version ${MN_DEFAULT_INSTALL_VERSION}
   ./$script_name --mode github --interactive
-  ./$script_name --mode github --python-components sdk,api
+  ./$script_name --mode github --python-components api
   MN_PYTHON=/opt/homebrew/bin/python${MN_MANAGED_PYTHON_VERSION} ./$script_name --mode github
 EOF
   }
@@ -983,7 +859,6 @@ EOF
     local component
     local -a components
 
-    INSTALL_PYTHON_SDK="N"
     INSTALL_CLI="N"
     INSTALL_API="N"
 
@@ -992,14 +867,10 @@ EOF
       component="$(echo "$component" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
       case "$component" in
       all)
-        INSTALL_PYTHON_SDK="Y"
         INSTALL_CLI="Y"
         INSTALL_API="Y"
         ;;
       none) ;;
-      sdk | python-sdk)
-        INSTALL_PYTHON_SDK="Y"
-        ;;
       cli)
         INSTALL_CLI="Y"
         ;;
@@ -1008,7 +879,7 @@ EOF
         ;;
       "") ;;
       *)
-        print_error "Unknown Python component: $component"
+        print_error "Unknown client component: $component"
         github_usage
         exit 1
         ;;
@@ -1031,8 +902,6 @@ EOF
     --no-syncthing) MN_SYNCTHING_ENABLED="0" ;;
     --start) START_NOW="Y" ;;
     --no-start) START_NOW="N" ;;
-    --python-sdk) INSTALL_PYTHON_SDK="Y" ;;
-    --no-python-sdk) INSTALL_PYTHON_SDK="N" ;;
     --cli) INSTALL_CLI="Y" ;;
     --no-cli) INSTALL_CLI="N" ;;
     --api) INSTALL_API="Y" ;;
@@ -1162,68 +1031,68 @@ EOF
     printf 'https://github.com/%s.git' "$CORE_REPO"
   }
 
-  function agents_git_url() {
-    if [ -n "$MN_AGENTS_GIT_URL" ]; then
-      printf '%s' "$MN_AGENTS_GIT_URL"
+  function motifs_git_url() {
+    if [ -n "$MN_MOTIFS_GIT_URL" ]; then
+      printf '%s' "$MN_MOTIFS_GIT_URL"
     else
-      printf 'https://github.com/%s.git' "$AGENTS_REPO"
+      printf 'https://github.com/%s.git' "$MOTIFS_REPO"
     fi
   }
 
-  function validate_agents_root() {
+  function validate_motifs_root() {
     local root="$1"
-    if [ ! -f "${root}/index.json" ]; then
-      print_error "mn-agents index was not found at ${root}/index.json."
-      print_error "Set MN_AGENTS_ROOT to a valid mn-agents checkout or fix the catalog install."
+    if ! grep -q '"mn-motifs.index.v1"' "${root}/index.json" 2>/dev/null; then
+      print_error "mn-motifs index was not found at ${root}/index.json."
+      print_error "Set MN_MOTIFS_ROOT to a valid mn-motifs checkout or fix the catalog install."
       exit 1
     fi
   }
 
-  function safe_agents_ref_path() {
+  function safe_motifs_ref_path() {
     printf '%s' "$1" | tr '/: ' '___'
   }
 
-  function resolve_agents_ref() {
+  function resolve_motifs_ref() {
     local default_branch
-    if [ -n "${MN_AGENTS_REF:-}" ]; then
-      printf '%s' "$MN_AGENTS_REF"
+    if [ -n "${MN_MOTIFS_REF:-}" ]; then
+      printf '%s' "$MN_MOTIFS_REF"
       return 0
     fi
     if [ -n "${INSTALL_VERSION:-}" ]; then
       printf '%s' "$INSTALL_VERSION"
       return 0
     fi
-    default_branch="$(git ls-remote --symref "$(agents_git_url)" HEAD 2>/dev/null | sed -n 's#^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$#\1#p' | head -n 1)"
+    default_branch="$(git ls-remote --symref "$(motifs_git_url)" HEAD 2>/dev/null | sed -n 's#^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$#\1#p' | head -n 1)"
     if [ -z "$default_branch" ]; then
-      print_error "Could not resolve the default branch for $(agents_git_url)."
-      print_error "Set MN_AGENTS_REF explicitly and rerun."
+      print_error "Could not resolve the default branch for $(motifs_git_url)."
+      print_error "Set MN_MOTIFS_REF explicitly and rerun."
       exit 1
     fi
     printf '%s' "$default_branch"
   }
 
-  function ensure_agent_catalog_root() {
+  function ensure_motifs_root() {
     local ref safe_ref root url
-    if [ -n "${MN_AGENTS_ROOT:-}" ]; then
-      validate_agents_root "$MN_AGENTS_ROOT"
-      (cd "$MN_AGENTS_ROOT" && pwd)
+    if [ -n "${MN_MOTIFS_ROOT:-}" ]; then
+      validate_motifs_root "$MN_MOTIFS_ROOT"
+      (cd "$MN_MOTIFS_ROOT" && pwd)
       return 0
     fi
 
-    ref="$(resolve_agents_ref)"
-    safe_ref="$(safe_agents_ref_path "$ref")"
-    root="${INSTALL_DIR}/agent-catalogs/mn-agents/${safe_ref}"
-    url="$(agents_git_url)"
+    ref="$(resolve_motifs_ref)"
+    safe_ref="$(safe_motifs_ref_path "$ref")"
+    root="${INSTALL_DIR}/motif-catalogs/mn-motifs/${safe_ref}"
+    url="$(motifs_git_url)"
     mkdir -p "$(dirname "$root")"
 
     if [ -e "$root" ] && [ ! -d "${root}/.git" ]; then
-      print_error "Expected cached mn-agents catalog to be a git checkout: ${root}"
-      print_error "Move or remove that path, or set MN_AGENTS_ROOT to a valid catalog."
+      print_error "Expected cached mn-motifs catalog to be a git checkout: ${root}"
+      print_error "Move or remove that path, or set MN_MOTIFS_ROOT to a valid catalog."
       exit 1
     fi
 
     if [ ! -d "${root}/.git" ]; then
-      run_quiet "clone-mn-agents-${safe_ref}" git clone --branch "$ref" --depth 1 "$url" "$root"
+      run_quiet "clone-mn-motifs-${safe_ref}" git clone --branch "$ref" --depth 1 "$url" "$root"
     else
       (
         cd "$root"
@@ -1234,12 +1103,12 @@ EOF
           git pull --ff-only origin "$ref" >/dev/null 2>&1
         fi
       ) || {
-        print_error "Could not update cached mn-agents catalog at ${root}."
+        print_error "Could not update cached mn-motifs catalog at ${root}."
         exit 1
       }
     fi
 
-    validate_agents_root "$root"
+    validate_motifs_root "$root"
     printf '%s\n' "$root"
   }
 
@@ -1433,7 +1302,7 @@ EOF
   }
 
   function write_runtime_compose_files() {
-    local context_auth_token profiles network_name network_external network_token redis_password mn_cookie runtime_skills_root runtime_agents_root runtime_package_index context_memory_enabled otterdesk_context_memory_enabled membrane_engine_tag membrane_engine_image litellm_gateway_bind_host api_host
+    local context_auth_token profiles network_name network_external network_token redis_password mn_cookie runtime_skills_root runtime_motifs_root runtime_package_index context_memory_enabled otterdesk_context_memory_enabled membrane_engine_tag membrane_engine_image litellm_gateway_bind_host api_host
     local grpc_auth_token grpc_admin_token runtime_port_settings
     grpc_auth_token="$(resolve_secret_file "${MN_GRPC_AUTH_TOKEN:-}" "${INSTALL_DIR}/grpc_auth.token" "MN_GRPC_AUTH_TOKEN")"
     grpc_admin_token="$(resolve_secret_file "${MN_GRPC_ADMIN_TOKEN:-}" "${INSTALL_DIR}/grpc_admin.token" "MN_GRPC_ADMIN_TOKEN")"
@@ -1447,7 +1316,7 @@ EOF
     redis_password="$(resolve_redis_password "mirror_neuron_password_admin")"
     mn_cookie="$(resolve_mn_cookie)"
     runtime_skills_root="${MN_SKILLS_ROOT:-${MN_HOST_HOME_DIR}/skills}"
-    runtime_agents_root="$(ensure_agent_catalog_root)"
+    runtime_motifs_root="$(ensure_motifs_root)"
     runtime_package_index="${MN_PACKAGE_INDEX_FILE:-}"
     membrane_engine_tag="${MN_MEMBRANE_ENGINE_IMAGE_TAG:-$(mn_default_membrane_engine_tag)}"
     if [[ "$membrane_engine_tag" != v* ]]; then
@@ -1545,7 +1414,7 @@ MN_BLUEPRINT_REPO=${MN_BLUEPRINT_REPO:-https://github.com/MirrorNeuronLab/mn-blu
 MN_BLUEPRINT_LOCAL=${MN_BLUEPRINT_LOCAL:-}
 MN_WORKSPACE_ROOT=${MN_WORKSPACE_ROOT:-}
 MN_CONNECT_URL=${MN_CONNECT_URL:-}
-MN_AGENTS_ROOT=${runtime_agents_root}
+MN_MOTIFS_ROOT=${runtime_motifs_root}
 MN_SKILLS_ROOT=${runtime_skills_root}
 MN_PACKAGE_INDEX_FILE=${runtime_package_index}
 MN_PIP_INDEX_URL=${MN_PIP_INDEX_URL:-${MN_PYTHON_INDEX_URL:-${MN_DEFAULT_PIP_INDEX_URL}}}
@@ -1622,7 +1491,6 @@ EOF
     fi
     START_NOW=$(ask "Start the runtime after installation?" "$START_NOW")
   fi
-  INSTALL_PYTHON_SDK=Y
   validate_selections
 
   mn_print_install_summary
@@ -1635,7 +1503,6 @@ EOF
 
   mn_begin_runtime_install || return 1
   resolve_python_runtime
-  mn_dev_stop_previous_backend || return 1
   if [ "$EXISTING_INSTALL" = "Y" ]; then
     print_step "Preparing fresh install"
     mn_reconcile_native_resources_before_reinstall
@@ -1659,49 +1526,20 @@ EOF
     mn_run_podman_build -t mirror-neuron-core .
   ) &
   spinner $! "Cloning and building Core (Podman image mirror-neuron-core)"
-  if [ "$MN_EXPERIMENTAL_SDK" = Y ]; then
-    MN_SKILLS_ROOT="$(mn_github_sdk_skills_root)" || return 1
-  fi
+  MN_SKILLS_ROOT="$(mn_github_sdk_skills_root)" || return 1
   write_runtime_compose_files
 
   mn_dev_begin_sdk_install || return 1
-  if [ "$MN_EXPERIMENTAL_SDK" = Y ]; then
-    print_step "Building mn-sdk and its host services from GitHub"
-    (
-      local source_dir="$MN_DEV_SDK_BACKUP/source"
-      github_clone "https://github.com/MirrorNeuronLab/mn-sdk.git" "$source_dir" || exit 1
-      "$MN_PYTHON_BIN" -m venv "$VENV_DIR" || exit 1
-      mn_install_experimental_sdk "$source_dir" "$(ensure_agent_catalog_root)" "$MN_SKILLS_ROOT" "$INSTALL_CONTEXT_ENGINE"
-    ) || return 1
-  else
-    print_step "Installing the runtime and selected Python components from GitHub"
-    (
-      "$MN_PYTHON_BIN" -m venv "$VENV_DIR" >/dev/null 2>&1
-      run_quiet "pip-upgrade" "$VENV_DIR/bin/pip" install --upgrade pip
-      # The Git runtime depends on the worker SDK even when only a surface was
-      # explicitly selected. Use the requested ref in each source repository.
-      local sdk_reference
-      sdk_reference="git+https://github.com/MirrorNeuronLab/mn-python-sdk.git$(github_ref_suffix)"
-      local -a sdk_requirements=("mirrorneuron-python-sdk @ $sdk_reference")
-      local package_name package_path package_extras component_rows
-      component_rows="$(mn_sdk_component_rows sdk)" || return 1
-      while IFS=$'\t' read -r package_name package_path package_extras; do
-        [ -n "$package_name" ] || continue
-        sdk_requirements+=("${package_name}${package_extras} @ ${sdk_reference}#subdirectory=${package_path#mn-python-sdk/}")
-      done <<<"$component_rows"
-      run_quiet "install-mn-python-sdk-github" "$VENV_DIR/bin/pip" install "${sdk_requirements[@]}"
-      run_quiet "install-mn-runtime-github" "$VENV_DIR/bin/pip" install "mirrorneuron-runtime @ git+https://github.com/MirrorNeuronLab/mn-python-sdk.git$(github_ref_suffix)#subdirectory=packages/runtime"
-      if [ "$INSTALL_CONTEXT_ENGINE" = "Y" ]; then
-        # mn-python-sdk still imports Membrane's Python client, which exists
-        # only at Membrane's legacy-python tag.
-        run_quiet "install-membrane-python-sdk-github" "$VENV_DIR/bin/pip" install "mirrorneuron-membrane-python-sdk[grpc] @ git+$(context_engine_git_url)@legacy-python#subdirectory=mn-context-engine-python-sdk"
-      fi
-    ) &
-    spinner $! "Setting up virtualenv and installing Python packages"
-  fi
+  print_step "Building mn-sdk and its host services from GitHub"
+  (
+    local source_dir="$MN_DEV_SDK_BACKUP/source"
+    github_clone "https://github.com/MirrorNeuronLab/mn-sdk.git" "$source_dir" || exit 1
+    "$MN_PYTHON_BIN" -m venv "$VENV_DIR" || exit 1
+    mn_install_sdk "$source_dir" "$(ensure_motifs_root)" "$MN_SKILLS_ROOT" "$INSTALL_CONTEXT_ENGINE"
+  ) || return 1
 
   mn_install_web_package "${MN_WEB_UI_DIST_DIR:-}" "$INSTALL_DIR/webui"
-  mn_dev_configure_installed_runtime || return 1
+  mn_configure_installed_runtime || return 1
   mn_dev_commit_sdk_install
 
   if [ "$INSTALL_CLI" = "Y" ]; then
@@ -1739,14 +1577,14 @@ run_install_local() {
   MN_WEB_UI_SOURCE_MOUNT="${MN_WEB_UI_SOURCE_MOUNT:-${WEB_UI_DIR}}"
   MN_WEB_UI_PACKAGE_VERSION="${MN_WEB_UI_PACKAGE_VERSION:-${MN_DEFAULT_WEB_UI_VERSION#v}}"
   SKILLS_DIR="${WORKSPACE_DIR}/mn-skills"
-  AGENTS_DIR="${WORKSPACE_DIR}/mn-agents"
+  MOTIFS_DIR="${WORKSPACE_DIR}/mn-motifs"
   BLUEPRINTS_DIR="${WORKSPACE_DIR}/mn-blueprints"
   DOCS_DIR="${WORKSPACE_DIR}/mn-docs"
   SYSTEM_TESTS_DIR="${WORKSPACE_DIR}/mn-system-tests"
   MEMBRANE_DIR="${WORKSPACE_DIR}/Membrane"
   MN_MEMBRANE_SOURCE_MODE="${MN_MEMBRANE_SOURCE_MODE:-image}"
   MN_HOST_HOME_DIR="${MN_HOST_HOME_DIR:-${MN_HOST_MN_DIR:-${INSTALL_DIR}}}"
-  MN_AGENTS_ROOT="${MN_AGENTS_ROOT:-}"
+  MN_MOTIFS_ROOT="${MN_MOTIFS_ROOT:-}"
   MN_HOST_ARTIFACTS_DIR="${MN_HOST_ARTIFACTS_DIR:-${MN_HOST_HOME_DIR}/runs}"
   MN_HOST_BLOB_STORE_DIR="${MN_HOST_BLOB_STORE_DIR:-${MN_HOST_HOME_DIR}/blobs}"
   MN_HOST_SHARED_STORAGE_ROOT="${MN_HOST_SHARED_STORAGE_ROOT:-${MN_HOST_SHARED_ARTIFACT_ROOT:-${MN_HOST_HOME_DIR}/shared}}"
@@ -2022,7 +1860,6 @@ Options:
   --no-redis            Skip Redis Podman setup.
   --context-engine      Install/start Membrane context engine.
   --no-context-engine   Skip Membrane context engine setup.
-  --use-experimental-sdk  Use the Rust-based SDK and runtime host.
   --build-membrane      Build local Membrane source instead of pulling GAR.
                         Override source location with MN_MEMBRANE_DIR.
   --openshell           Allow on-demand OpenShell workers (default).
@@ -2037,7 +1874,7 @@ Options:
   --no-managed-python   Do not use uv to install a private Python runtime.
   MN_PYTHON=/path       Use a specific Python ${MN_MANAGED_PYTHON_VERSION}.x interpreter.
   MN_HOME=/path         Override the runtime state directory. Defaults to ${HOME}/.mn.
-  MN_AGENTS_ROOT=/path  Override the local agent template catalog. Defaults to ${WORKSPACE_DIR}/mn-agents.
+  MN_MOTIFS_ROOT=/path  Override the local mn-motifs catalog. Defaults to ${WORKSPACE_DIR}/mn-motifs.
   MN_MANAGED_PYTHON=0   Disable uv-managed private Python fallback.
   MN_BUILD_REGISTRY_AUTH=Y
                         Use your registry credentials for source image builds
@@ -2104,18 +1941,18 @@ EOF
     fi
   }
 
-  function validate_agents_root() {
+  function validate_motifs_root() {
     local root="$1"
-    if [ ! -f "${root}/index.json" ]; then
-      print_error "mn-agents index was not found at ${root}/index.json."
-      print_error "Set MN_AGENTS_ROOT to a valid mn-agents checkout or run from a complete mirror-neuron-set workspace."
+    if ! grep -q '"mn-motifs.index.v1"' "${root}/index.json" 2>/dev/null; then
+      print_error "mn-motifs index was not found at ${root}/index.json."
+      print_error "Set MN_MOTIFS_ROOT to a valid mn-motifs checkout or run from a complete mirror-neuron-set workspace."
       exit 1
     fi
   }
 
-  function ensure_agent_catalog_root() {
-    local root="${MN_AGENTS_ROOT:-$AGENTS_DIR}"
-    validate_agents_root "$root"
+  function ensure_motifs_root() {
+    local root="${MN_MOTIFS_ROOT:-$MOTIFS_DIR}"
+    validate_motifs_root "$root"
     (cd "$root" && pwd)
   }
 
@@ -2243,7 +2080,7 @@ EOF
   }
 
   function write_local_install_metadata() {
-    "$MN_PYTHON_BIN" - "$INSTALL_DIR/install_metadata.json" "$WORKSPACE_DIR" "$MN_EXPERIMENTAL_SDK" <<'PY_DEV_METADATA'
+    "$MN_PYTHON_BIN" - "$INSTALL_DIR/install_metadata.json" "$WORKSPACE_DIR" <<'PY_DEV_METADATA'
 from datetime import datetime, timezone
 import json
 import os
@@ -2254,7 +2091,7 @@ import tempfile
 path = Path(sys.argv[1])
 metadata = json.loads(path.read_bytes()) if path.exists() else {}
 metadata.update(install_type="local_source", source_workspace=sys.argv[2],
-                sdk_backend="rust" if sys.argv[3] == "Y" else "python",
+                sdk_backend="rust",
                 updated_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
 with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as updated:
     json.dump(metadata, updated, indent=2)
@@ -2498,7 +2335,7 @@ PY_DEV_METADATA
   }
 
   function write_runtime_compose_files() {
-    local context_auth_token profiles network_name network_external network_token redis_password mn_cookie runtime_skills_root runtime_agents_root runtime_package_index context_memory_enabled otterdesk_context_memory_enabled membrane_engine_tag membrane_engine_image litellm_gateway_bind_host api_host
+    local context_auth_token profiles network_name network_external network_token redis_password mn_cookie runtime_skills_root runtime_motifs_root runtime_package_index context_memory_enabled otterdesk_context_memory_enabled membrane_engine_tag membrane_engine_image litellm_gateway_bind_host api_host
     local grpc_auth_token grpc_admin_token runtime_port_settings
     grpc_auth_token="$(resolve_secret_file "${MN_GRPC_AUTH_TOKEN:-}" "${INSTALL_DIR}/grpc_auth.token" "MN_GRPC_AUTH_TOKEN")"
     grpc_admin_token="$(resolve_secret_file "${MN_GRPC_ADMIN_TOKEN:-}" "${INSTALL_DIR}/grpc_admin.token" "MN_GRPC_ADMIN_TOKEN")"
@@ -2512,7 +2349,7 @@ PY_DEV_METADATA
     redis_password="$(resolve_redis_password "mirror_neuron_password_admin")"
     mn_cookie="$(resolve_mn_cookie)"
     runtime_skills_root="${MN_SKILLS_ROOT:-${MN_HOST_HOME_DIR}/skills}"
-    runtime_agents_root="$(ensure_agent_catalog_root)"
+    runtime_motifs_root="$(ensure_motifs_root)"
     runtime_package_index="${MN_PACKAGE_INDEX_FILE:-}"
     membrane_engine_tag="${MN_MEMBRANE_ENGINE_IMAGE_TAG:-$(mn_default_membrane_engine_tag)}"
     if [[ "$membrane_engine_tag" != v* ]]; then
@@ -2610,7 +2447,7 @@ MN_BLUEPRINT_REPO=${MN_BLUEPRINT_REPO:-https://github.com/MirrorNeuronLab/mn-blu
 MN_BLUEPRINT_LOCAL=${MN_BLUEPRINT_LOCAL:-}
 MN_WORKSPACE_ROOT=${MN_WORKSPACE_ROOT:-}
 MN_CONNECT_URL=${MN_CONNECT_URL:-}
-MN_AGENTS_ROOT=${runtime_agents_root}
+MN_MOTIFS_ROOT=${runtime_motifs_root}
 MN_SKILLS_ROOT=${runtime_skills_root}
 MN_PACKAGE_INDEX_FILE=${runtime_package_index}
 MN_PIP_INDEX_URL=${MN_PIP_INDEX_URL:-${MN_PYTHON_INDEX_URL:-${MN_DEFAULT_PIP_INDEX_URL}}}
@@ -2686,15 +2523,8 @@ EOF
   require_dir "$CORE_DIR" "MirrorNeuron core"
   require_file "$CORE_DIR/Dockerfile" "MirrorNeuron Dockerfile"
   require_mix_project_file "$CORE_DIR/mix.exs"
-  if [ "$MN_EXPERIMENTAL_SDK" = Y ]; then
-    mn_experimental_sdk_manifest "$WORKSPACE_DIR/mn-sdk" >/dev/null || return 1
-    require_file "$WORKSPACE_DIR/mn-sdk/python/pyproject.toml" "mn-sdk Python bindings"
-  else
-    require_dir "$PY_SDK_DIR" "mn-python-sdk"
-    for component_project in "$PY_SDK_DIR"/packages/*/pyproject.toml; do
-      require_file "$component_project" "SDK component project"
-    done
-  fi
+  mn_sdk_manifest "$WORKSPACE_DIR/mn-sdk" >/dev/null || return 1
+  require_file "$WORKSPACE_DIR/mn-sdk/python/pyproject.toml" "mn-sdk Python bindings"
 
   if [ "$INSTALL_WEB_UI" = "Y" ]; then require_dir "$WEB_UI_DIR" "mn-web-ui"; fi
   if [ "$INSTALL_SKILLS" = "Y" ]; then require_dir "$SKILLS_DIR" "mn-skills"; fi
@@ -2704,7 +2534,6 @@ EOF
   fi
 
   resolve_python_runtime
-  mn_dev_stop_previous_backend || return 1
 
   print_step "Preparing local install state"
   mkdir -p "$INSTALL_DIR" "$BIN_DIR" "$INSTALL_DIR/.pids" "$INSTALL_DIR/.logs"
@@ -2717,11 +2546,7 @@ EOF
   replace_symlink "$CORE_DIR" "$INSTALL_DIR/core-source"
   replace_symlink "$CLI_DIR" "$INSTALL_DIR/cli-source"
   replace_symlink "$API_DIR" "$INSTALL_DIR/api-source"
-  if [ "$MN_EXPERIMENTAL_SDK" = Y ]; then
-    replace_symlink "$WORKSPACE_DIR/mn-sdk" "$INSTALL_DIR/sdk-source"
-  else
-    replace_symlink "$PY_SDK_DIR" "$INSTALL_DIR/python-sdk-source"
-  fi
+  replace_symlink "$WORKSPACE_DIR/mn-sdk" "$INSTALL_DIR/sdk-source"
   print_step "Writing Compose runtime configuration"
   write_runtime_compose_files
   print_detail "Local component links: ${INSTALL_DIR}"
@@ -2733,91 +2558,15 @@ EOF
   )
   print_detail "Built local core image: mirror-neuron-core:latest"
 
-  function install_local_editable_python_packages() {
-    local -a editable_requirements=(-e "${PY_SDK_DIR}")
-    local bindings agents_root="${MN_AGENTS_ROOT:-$AGENTS_DIR}"
-    bindings="$(dirname "$PY_SDK_DIR")/mn-sdk/python"
-    local component_pyproject skill_pyproject handler_packages package
-    # Local mode must keep the complete SDK component family on source paths.
-    # Otherwise pip can resolve a CLI/API dependency (for example MCP) from GAR
-    # even though its sibling checkout is present, or fail when it is unpublished.
-    for component_pyproject in "$PY_SDK_DIR"/packages/*/pyproject.toml; do
-      [ -f "$component_pyproject" ] || continue
-      editable_requirements+=(-e "$(dirname "$component_pyproject")")
-    done
-    # Legacy compilers load the neutral WIT graph through a StepSpec factory.
-    if [ -f "$bindings/wit_authoring/pyproject.toml" ]; then
-      editable_requirements+=(-e "$bindings/wit_authoring")
-    fi
-    if [ "$INSTALL_CONTEXT_ENGINE" = "Y" ]; then
-      # mn-python-sdk still imports Membrane's Python client, which exists
-      # only at Membrane's legacy-python tag.
-      editable_requirements+=("mirrorneuron-membrane-python-sdk[grpc] @ git+file://${MEMBRANE_DIR}@legacy-python#subdirectory=mn-context-engine-python-sdk")
-    fi
-    # Runtime-node templates come from the JSON catalog. Only executable Python
-    # handler factories need local distributions for import and block locking.
-    if [ -f "$agents_root/index.json" ]; then
-      handler_packages="$(
-        "$MN_PYTHON_BIN" - "$agents_root" <<'PY_HANDLER_PACKAGES'
-import json
-from pathlib import Path
-import sys
-
-root = Path(sys.argv[1]).resolve()
-for entry in json.loads((root / "index.json").read_bytes())["agents"]:
-    if entry["package_kind"] == "handler_factory":
-        descriptor = (root / entry["resource_path"]).resolve(strict=True)
-        folder = (root / descriptor.relative_to(root).parts[0]).resolve(strict=True)
-        if (folder / "pyproject.toml").is_file():
-            print(folder)
-PY_HANDLER_PACKAGES
-      )" || return 1
-      while IFS= read -r package; do
-        if [ -n "$package" ]; then editable_requirements+=(-e "$package"); fi
-      done <<<"$handler_packages"
-    else
-      # Older agent source checkouts identify their distributions by pyproject.
-      for package in "$agents_root"/*/pyproject.toml; do
-        [ -f "$package" ] || continue
-        editable_requirements+=(-e "$(dirname "$package")")
-      done
-    fi
-    if [ "$INSTALL_SKILLS" = "Y" ]; then
-      if [ -f "$bindings/local_connections/pyproject.toml" ]; then
-        editable_requirements+=(-e "$bindings/local_connections")
-      fi
-      for skill_pyproject in "$SKILLS_DIR"/*/pyproject.toml; do
-        [ -f "$skill_pyproject" ] || continue
-        editable_requirements+=(-e "$(dirname "$skill_pyproject")")
-      done
-    fi
-    # One resolution transaction selects local components over registry versions.
-    "$VENV_DIR/bin/pip" install "${editable_requirements[@]}"
-  }
-
   mn_dev_begin_sdk_install || return 1
 
-  if [ "$MN_EXPERIMENTAL_SDK" = Y ]; then
-    print_step "Building mn-sdk and its host services from local source"
-    "$MN_PYTHON_BIN" -m venv "$VENV_DIR"
-    local skills_root=""
-    if [ "$INSTALL_SKILLS" = Y ]; then skills_root="${MN_SKILLS_ROOT:-$SKILLS_DIR}"; fi
-    mn_install_experimental_sdk "$WORKSPACE_DIR/mn-sdk" "${MN_AGENTS_ROOT:-$AGENTS_DIR}" "$skills_root" "$INSTALL_CONTEXT_ENGINE"
-  else
-    print_step "Installing Python components from local source"
-    (
-      mn_run_logged "local Python virtual environment" "$MN_PYTHON_BIN" -m venv "$VENV_DIR"
-      mn_run_logged "pip upgrade" "$VENV_DIR/bin/pip" install --upgrade pip
-      mn_run_logged "local editable Python packages" install_local_editable_python_packages
-    ) &
-    spinner $! "Installing local editable Python packages"
-    "$VENV_DIR/bin/python" -c 'import mn_sdk, mn_runtime' || {
-      print_error "Local SDK and runtime source checkouts are not import-compatible."
-      exit 1
-    }
-  fi
+  print_step "Building mn-sdk and its host services from local source"
+  "$MN_PYTHON_BIN" -m venv "$VENV_DIR"
+  local skills_root=""
+  if [ "$INSTALL_SKILLS" = Y ]; then skills_root="${MN_SKILLS_ROOT:-$SKILLS_DIR}"; fi
+  mn_install_sdk "$WORKSPACE_DIR/mn-sdk" "$(ensure_motifs_root)" "$skills_root" "$INSTALL_CONTEXT_ENGINE"
   mn_install_web_package "${MN_WEB_UI_DIST_DIR:-}" "$WEB_UI_DIR" "$INSTALL_DIR/webui"
-  mn_dev_configure_installed_runtime || return 1
+  mn_configure_installed_runtime || return 1
   write_local_install_metadata || return 1
   mn_dev_commit_sdk_install
 

@@ -346,38 +346,6 @@ def test_retry_plan_ignores_unbuilt_inventory_entries(workspace):
     assert repair.plan(workspace, {"python"})["packages"][0]["version"] == "1.0.1"
 
 
-def test_reserved_component_version_advances_the_entire_sdk_group(tmp_path):
-    packages = []
-    for name, relative in [
-        ("mirrorneuron-python-sdk", "mn-python-sdk"),
-        ("mn-python-sdk-common", "mn-python-sdk/packages/common"),
-    ]:
-        project = tmp_path / relative
-        project.mkdir(parents=True)
-        (project / "pyproject.toml").write_text(
-            f'[project]\nname = "{name}"\ndynamic = ["version"]\n'
-        )
-        packages.append(
-            dict(name=name, path=relative, version="1.0.1", source_hash="v2:new")
-        )
-    cache = tmp_path / "mn-deploy/dist/component-updates/previous"
-    cached_build(cache, {**packages[1], "source_hash": "v2:old"}, b"old component")
-    index = tmp_path / "index.toml"
-    index.write_text(
-        "".join(
-            "[[packages]]\n"
-            + "".join(f"{key} = {json.dumps(value)}\n" for key, value in p.items())
-            for p in packages
-        )
-    )
-    previous = [{**p, "version": "1.0.0"} for p in packages]
-    repair.avoid_cached_python_versions(index, previous, tmp_path, indexer)
-    assert [p["version"] for p in tomllib.loads(index.read_text())["packages"]] == [
-        "1.0.2",
-        "1.0.2",
-    ]
-
-
 @pytest.mark.parametrize("partial", [False, True])
 def test_rebuilt_retry_restores_exact_published_build(tmp_path, monkeypatch, partial):
     package = dict(

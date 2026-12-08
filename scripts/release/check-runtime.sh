@@ -30,7 +30,6 @@ test -x "$VALIDATION_PYTHON" || {
 VALIDATION_HOME="$(mktemp -d "${TMPDIR:-/tmp}/mn-split-validation.XXXXXX")"
 trap 'rm -rf "$VALIDATION_HOME"' EXIT
 export MN_HOME="$VALIDATION_HOME" MN_ENV=test RUN_MN_SYSTEM_TESTS=1
-export PYTHONPATH="$WORKSPACE_ROOT/mn-python-sdk/packages/contracts/src:$WORKSPACE_ROOT/mn-python-sdk/packages/runtime/src:$WORKSPACE_ROOT/mn-python-sdk/packages/runtime${PYTHONPATH:+:$PYTHONPATH}"
 
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$VALIDATION_HOME/target}"
 for component in mn-client-support mn-cli mn-api; do
@@ -60,14 +59,12 @@ cp "$CARGO_TARGET_DIR/debug/mn-web-ui-server" "$MN_RUST_CLIENT_BIN/"
   tests/integration/contracts/test_federated_model_status_contract.py \
   tests/integration/contracts/test_blueprint_runtime_model_preflight_contract.py -q)
 (cd "$DEPLOY_DIR" && "$VALIDATION_PYTHON" -m pytest tests/test_job_ui_proxy.py -q)
-(cd "$WORKSPACE_ROOT/mn-python-sdk" && "$VALIDATION_PYTHON" -m pytest tests packages/runtime/tests_runtime -q)
 (cd "$WORKSPACE_ROOT/mn-system-tests" && "$VALIDATION_PYTHON" -m pytest -q \
   tests/integration/contracts/test_native_rust_client.py \
   tests/integration/contracts/test_cli_python_parity.py \
   tests/integration/contracts/test_api_python_parity.py \
   tests/integration/contracts/test_wasm_release.py)
 (cd "$WORKSPACE_ROOT/MirrorNeuron" && mix test --no-start tests/unit/grpc/runtime_control_auth_test.exs tests/unit/grpc/runtime_membership_test.exs tests/unit/grpc/runtime_control_route_test.exs tests/unit/core_environment_test.exs tests/e2e/runner/core_connection_test.exs)
-"$VALIDATION_PYTHON" "$DEPLOY_DIR/scripts/validate-runtime-wheels.py"
 "$VALIDATION_PYTHON" "$DEPLOY_DIR/scripts/prepare-python-package-index.py" \
   "$DEPLOY_DIR/package-index/python-packages.toml" "$WORKSPACE_ROOT" 1.4.8 --verify-worktree --verify-dependencies
 if [ "$live" = Y ]; then

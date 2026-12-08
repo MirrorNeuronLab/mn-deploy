@@ -30,9 +30,11 @@ exec 3>&1
 # MirrorNeuron releases by installation source.
 # Core is a GAR Podman image.
 MN_DEFAULT_CORE_VERSION="${MN_DEFAULT_CORE_VERSION:-v1.4.1}"
-# The SDK uses pip. The native client has its own release line.
+# The native client has its own release line.
 MN_DEFAULT_CLIENT_VERSION="${MN_DEFAULT_CLIENT_VERSION:-v2.0.1}"
-MN_DEFAULT_PYTHON_SDK_VERSION="${MN_DEFAULT_PYTHON_SDK_VERSION:-v1.4.23}"
+# One GAR generic package per mn-sdk release: native host binaries, the Linux
+# worker CLI, the authoring wheel and the agent catalog.
+MN_DEFAULT_SDK_VERSION="${MN_DEFAULT_SDK_VERSION:-v0.1.1}"
 MN_DEFAULT_CLI_VERSION="${MN_DEFAULT_CLI_VERSION:-v2.0.1}"
 MN_DEFAULT_API_VERSION="${MN_DEFAULT_API_VERSION:-v2.0.1}"
 # Web UI is a GAR npm package (the installer strips the leading `v`).
@@ -998,18 +1000,16 @@ function mn_print_next_shell_command() {
 
 # Presentation only: report the resolved selections after interactive prompts.
 function mn_print_install_summary() {
-  local client="" components="Core, Runtime" services="" mode="Full" display_home="$INSTALL_DIR"
+  local client="" components="Core, Runtime, SDK" services="" mode="Full" display_home="$INSTALL_DIR"
   # This is a display abbreviation; commands retain the fully quoted path.
   # shellcheck disable=SC2088
   case "$INSTALL_DIR" in
   "$HOME"/*) display_home="~/${INSTALL_DIR#"$HOME"/}" ;;
   esac
-  [ "${INSTALL_PYTHON_SDK:-Y}" = "Y" ] && components="${components}, SDK"
   [ "${INSTALL_CLI:-Y}" != "Y" ] || client="CLI"
   [ "${INSTALL_API:-Y}" != "Y" ] || client="${client:+$client, }API"
   [ "${INSTALL_WEB_UI:-N}" != "Y" ] || client="${client:+$client, }Web UI server"
   MN_INSTALL_CLIENT_COMPONENTS="${client:+$client, client support}"
-  [ "${INSTALL_AGENTS:-N}" = "Y" ] && components="${components}, Agents"
   [ "${INSTALL_SKILLS:-N}" = "Y" ] && components="${components}, Skills"
   [ "${INSTALL_WEB_UI:-N}" = "Y" ] && services="${services}, Web UI"
   [ "${INSTALL_REDIS:-N}" = "Y" ] && services="${services}, Redis"
@@ -1409,33 +1409,129 @@ function mn_install_wac() (
   chmod 755 "$staged" && mv -f "$staged" "$BIN_DIR/$binary"
 )
 
+function mn_linux_worker_target() {
+  case "$(uname -m)" in
+  arm64 | aarch64) echo aarch64-unknown-linux-gnu ;;
+  x86_64 | amd64) echo x86_64-unknown-linux-gnu ;;
+  *)
+    print_error "No mn-sdk worker release for $(uname -m)."
+    return 1
+    ;;
+  esac
+}
+
+# Install the mn-sdk authoring wheel into $VENV_DIR and register the worker
+# wheel, agent catalog and first-party providers. The native host binaries
+# must already be in $VENV_DIR/bin.
+function mn_install_sdk_environment() (
+  local wheel=$1 motifs_root=$2 skills_root=$3 context=$4 local_connections=${5:-}
+  local extras=source-providers wheel_root="$VENV_DIR/share/mn-sdk/wheels"
+  set -e
+  if [ "$context" = Y ]; then extras+=",context"; fi
+  "$VENV_DIR/bin/python" -m pip install "${wheel}[${extras}]" || exit 1
+  # Core's Python worker bridge installs this same wheel on the selected node.
+  mkdir -p "$wheel_root" || exit 1
+  install -m 644 "$wheel" "$wheel_root/${wheel##*/}" || exit 1
+  printf '%s\n' "${wheel##*/}" >"$wheel_root/worker-wheel.tmp" || exit 1
+  mv -f "$wheel_root/worker-wheel.tmp" "$wheel_root/worker-wheel" || exit 1
+  # The motif catalog holds workflow motifs, handler components and runtime-node templates.
+  local motifs="$VENV_DIR/share/mn-motifs" part
+  rm -rf "$motifs.tmp" && mkdir -p "$motifs.tmp" || exit 1
+  for part in index.json graphs components commands agents; do
+    cp -R "$motifs_root/$part" "$motifs.tmp/" || exit 1
+  done
+  # Opening the catalog verifies every pinned template digest.
+  "$VENV_DIR/bin/mn-sdk" agent "$motifs.tmp" mn-motifs.worker_python_host@1 >/dev/null || exit 1
+  rm -rf "$motifs" && mv "$motifs.tmp" "$motifs" || exit 1
+  if [ -n "$skills_root" ]; then
+    "$VENV_DIR/bin/python" -m pip install --no-deps "$local_connections" || exit 1
+    "$VENV_DIR/bin/python" -I -m mn_sdk.integrations.local_providers --skills "$skills_root" || exit 1
+  fi
+  "$VENV_DIR/bin/python" -I -c 'import mn_sdk; from mn_sdk.blueprints import compile_blueprint' || exit 1
+  "$VENV_DIR/bin/mn-runtime" --version >/dev/null
+)
+
+# Download one file of the mn-sdk release and verify its published checksum.
+function mn_sdk_release_file() {
+  local file=$1 dest=$2 version=$3 base expected actual
+  local project="${MN_GAR_PROJECT:-$MN_DEFAULT_CORE_GAR_PROJECT}" region="${MN_GAR_LOCATION:-$MN_DEFAULT_CORE_GAR_LOCATION}"
+  local repo="${MN_SDK_GAR_REPOSITORY:-mirrorneuron-binaries}"
+  base="https://artifactregistry.googleapis.com/download/v1/projects/$project/locations/$region/repositories/$repo/files/mn-sdk%3A$version%3A"
+  if ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$base$file:download?alt=media" -o "$dest" ||
+    ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$base$file.sha256:download?alt=media" -o "$dest.sha256"; then
+    print_error "Cannot download mn-sdk $version ($file) from GAR."
+    return 1
+  fi
+  expected="$(awk 'NR == 1 {print $1}' "$dest.sha256")"
+  if command -v shasum >/dev/null; then actual="$(shasum -a 256 "$dest")"; else actual="$(sha256sum "$dest")"; fi
+  rm -f "$dest.sha256"
+  if ! [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || [ "${actual%% *}" != "$expected" ]; then
+    print_error "Invalid checksum for mn-sdk $version ($file)."
+    return 1
+  fi
+}
+
+function mn_install_released_sdk() (
+  local version=$1 context=$2 target worker stage name wheel
+  set -e
+  target="$(mn_client_target)" || exit 1
+  worker="$(mn_linux_worker_target)" || exit 1
+  stage="$(mktemp -d "${TMPDIR:-/tmp}/mn-sdk-release.XXXXXXXX")" || exit 1
+  trap 'rm -rf -- "$stage"' EXIT
+  mkdir -p "$VENV_DIR/bin" "$VENV_DIR/share/mn-sdk/worker" "$stage/mn-motifs" || exit 1
+  for name in mn-sdk mn-runtime mn-native-sdk-grpc; do
+    mn_sdk_release_file "$name-$target" "$VENV_DIR/bin/$name" "$version" || exit 1
+    chmod 755 "$VENV_DIR/bin/$name" || exit 1
+  done
+  # Sandbox and container workers run the Linux CLI for this CPU.
+  mn_sdk_release_file "mn-sdk-$worker" "$VENV_DIR/share/mn-sdk/worker/mn-sdk" "$version" || exit 1
+  chmod 755 "$VENV_DIR/share/mn-sdk/worker/mn-sdk" || exit 1
+  wheel="$stage/mn_sdk-${version#v}-py3-none-any.whl"
+  mn_sdk_release_file "${wheel##*/}" "$wheel" "$version" || exit 1
+  mn_sdk_release_file mn-motifs.tar.gz "$stage/mn-motifs.tar.gz" "$version" || exit 1
+  tar -xzf "$stage/mn-motifs.tar.gz" -C "$stage/mn-motifs" || exit 1
+  mn_install_sdk_environment "$wheel" "$stage/mn-motifs" "" "$context"
+)
+
 function mn_configure_installed_runtime() {
-  local client_command
   print_step "Preparing WAC $MN_WAC_VERSION for WebAssembly blueprints"
   mn_install_wac || return 1
   export PATH="$BIN_DIR:$PATH"
+  local client_command
   # Runtime lifecycle also looks for the selected client commands in the venv.
-  if [ -n "$MN_INSTALL_CLIENT_COMPONENTS" ]; then
-    for client_command in "$INSTALL_DIR"/client-current/bin/*; do
-      client_command="${client_command##*/}"
-      ln -sfn "$BIN_DIR/$client_command" "$VENV_DIR/bin/$client_command"
-    done
-  fi
-  run_quiet "runtime-installation" "$VENV_DIR/bin/python" -m mn_runtime.lifecycle prepare --role "$MN_INSTALL_ROLE"
-  "$VENV_DIR/bin/python" - "$INSTALL_DIR" <<'PY_LAUNCHER'
+  for client_command in "$INSTALL_DIR"/client-current/bin/*; do
+    [ -e "$client_command" ] || continue
+    client_command="${client_command##*/}"
+    ln -sfn "$BIN_DIR/$client_command" "$VENV_DIR/bin/$client_command"
+  done
+  MN_HOME="$INSTALL_DIR" "$VENV_DIR/bin/mn-runtime" prepare --role "$MN_INSTALL_ROLE" || return 1
+  "$VENV_DIR/bin/python" - "$INSTALL_DIR" <<'PY_MN_SDK_LAUNCHER'
+import os
 from pathlib import Path
-import shlex, sys
+import shlex
+import sys
+import tempfile
+
 home = Path(sys.argv[1]).resolve()
 (home / "bin").mkdir(exist_ok=True)
-command = (
-    "#!/usr/bin/env bash\nset -euo pipefail\nexport MN_HOME=" + shlex.quote(str(home))
-    + '\nexport PATH="$MN_HOME/bin:$PATH"\nexec ' + shlex.quote(str(home / "venv/bin/python"))
-    + ' -m mn_runtime.lifecycle "$@"\n'
-)
-for target in (home / "bin/mn-runtime", home / "server.sh"):
-    target.write_text(command)
-    target.chmod(0o700)
-PY_LAUNCHER
+for destination, binary in (("bin/mn-runtime", "mn-runtime"), ("server.sh", "mn-runtime"), ("bin/mn-sdk", "mn-sdk")):
+    target = home / destination
+    with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as script:
+        script.write("#!/usr/bin/env bash\nset -eu\nexport MN_HOME=" + shlex.quote(str(home))
+                     + '\nexport PATH="$MN_HOME/bin:$PATH"\n'
+                     + 'export MN_MOTIFS_ROOT="${MN_MOTIFS_ROOT:-$MN_HOME/venv/share/mn-motifs}"\n'
+                     + 'exec "$MN_HOME/venv/bin/' + binary + '" "$@"\n')
+    os.chmod(script.name, 0o700)
+    os.replace(script.name, target)
+PY_MN_SDK_LAUNCHER
+  if [ "${START_NOW:-N}" = Y ] && [ "$(uname -s)" = Linux ] && [ -d /run/systemd/system ]; then
+    function mn_start_installed_runtime() {
+      mn_run_runtime_start_command "$VENV_DIR/bin/python" -m mn_sdk.host.boot_service --start "$INSTALL_DIR"
+    }
+  fi
+  function runtime_compose() {
+    MN_HOME="$INSTALL_DIR" "$VENV_DIR/bin/mn-runtime" compose -- "$@"
+  }
 }
 
 function mn_begin_runtime_install() {
@@ -2258,9 +2354,7 @@ function mn_remove_existing_install_paths() {
 
 function mn_python_package_index_is_valid() {
   local index_file="$1"
-  [ -f "$index_file" ] &&
-    grep -q 'name = "mirrorneuron-python-sdk"' "$index_file" &&
-    grep -q 'installer_groups = \["sdk"\]' "$index_file"
+  [ -f "$index_file" ] && grep -q '^\[\[packages\]\]' "$index_file"
 }
 
 function mn_ensure_python_package_index_file() {
@@ -2677,11 +2771,10 @@ run_install_binary() {
   INSTALL_VERSION="${MN_INSTALL_VERSION:-}"
   CORE_RELEASE_TAG=""
   CORE_INSTALL_VERSION="${MN_CORE_VERSION:-}"
-  PYTHON_SDK_INSTALL_VERSION="${MN_PYTHON_SDK_VERSION:-}"
+  SDK_INSTALL_VERSION="${MN_SDK_VERSION:-}"
   CLI_INSTALL_VERSION="${MN_CLI_VERSION:-}"
   API_INSTALL_VERSION="${MN_API_VERSION:-}"
   WEB_UI_INSTALL_VERSION="${MN_WEB_UI_VERSION:-}"
-  DEFAULT_PYTHON_SDK_INSTALL_VERSION="$MN_DEFAULT_PYTHON_SDK_VERSION"
   DEFAULT_CLI_INSTALL_VERSION="$MN_DEFAULT_CLI_VERSION"
   DEFAULT_API_INSTALL_VERSION="$MN_DEFAULT_API_VERSION"
   DEFAULT_WEB_UI_INSTALL_VERSION="$MN_DEFAULT_WEB_UI_VERSION"
@@ -2691,8 +2784,7 @@ run_install_binary() {
   CORE_GAR_REPOSITORY="${MN_CORE_GAR_DOCKER_REPOSITORY:-$MN_DEFAULT_CORE_GAR_DOCKER_REPOSITORY}"
   CORE_GAR_IMAGE_NAME="${MN_CORE_GAR_DOCKER_IMAGE_NAME:-$MN_DEFAULT_CORE_GAR_DOCKER_IMAGE_NAME}"
   MN_PACKAGE_VERSION=""
-  MN_PYTHON_SDK_PACKAGE_VERSION=""
-  MN_AGENTS_ROOT="${MN_AGENTS_ROOT:-}"
+  MN_MOTIFS_ROOT="${MN_MOTIFS_ROOT:-}"
   PACKAGE_INDEX_FILE="${MN_PACKAGE_INDEX_FILE:-}"
   PACKAGE_INDEX_VERSION="${MN_PACKAGE_INDEX_VERSION:-}"
   MN_GAR_PROJECT="${MN_GAR_PROJECT:-}"
@@ -2721,8 +2813,6 @@ run_install_binary() {
   INSTALL_REDIS="Y"
   INSTALL_CONTEXT_ENGINE="Y"
   MN_OPENSHELL_MODE="${MN_OPENSHELL_MODE:-lazy}"
-  INSTALL_PYTHON_SDK="Y"
-  INSTALL_AGENTS="Y"
   INSTALL_CLI="Y"
   INSTALL_API="Y"
   START_NOW="Y"
@@ -2750,18 +2840,16 @@ Options:
   --syncthing / --no-syncthing  Enable or skip Syncthing shared-storage replication.
   --start / --no-start          Start or skip starting MirrorNeuron after install.
 
-Python component options:
-  --python-components LIST      Install only these components: sdk,agents,cli,api.
+Client component options:
+  --python-components LIST      Install only these client components: cli,api.
                                 Use all or none as shortcuts.
-  --python-sdk / --no-python-sdk
-  --agents / --no-agents        Install or skip indexed agent packages from the configured pip index.
   --cli / --no-cli
   --api / --no-api
 
 Release options:
   --version TAG                 Set the common default release for all components.
   --core-version TAG            Pin MirrorNeuron core. Env: MN_CORE_VERSION.
-  --python-sdk-version TAG      Pin mirrorneuron-python-sdk. Env: MN_PYTHON_SDK_VERSION.
+  --sdk-version TAG             Pin mn-sdk. Env: MN_SDK_VERSION. Default: ${MN_DEFAULT_SDK_VERSION}.
   --cli-version TAG             Pin the native mn CLI. Env: MN_CLI_VERSION.
   --api-version TAG             Pin the native mn-api server. Env: MN_API_VERSION.
   --web-ui-version TAG          Pin mirrorneuron-web-ui. Env: MN_WEB_UI_VERSION.
@@ -2779,12 +2867,12 @@ Examples:
   ./$script_name --no-web-ui
   ./$script_name --version ${MN_DEFAULT_INSTALL_VERSION}
   ./$script_name --interactive
-  ./$script_name --no-web-ui --python-components sdk,api
+  ./$script_name --no-web-ui --python-components api
   ./$script_name --gar-project my-gcp-project --gar-repository agent-skills
   ./$script_name --python-index-url https://us-central1-python.pkg.dev/my-gcp-project/agent-skills/simple/
   MN_PYTHON=/opt/homebrew/bin/python${MN_MANAGED_PYTHON_VERSION} ./$script_name
   ./$script_name --version ${MN_DEFAULT_INSTALL_VERSION} --no-web-ui
-  ./$script_name --core-version ${MN_DEFAULT_INSTALL_VERSION} --python-sdk-version ${MN_DEFAULT_INSTALL_VERSION} --cli-version ${MN_DEFAULT_INSTALL_VERSION} --api-version ${MN_DEFAULT_INSTALL_VERSION} --web-ui-version ${MN_DEFAULT_INSTALL_VERSION}
+  ./$script_name --core-version ${MN_DEFAULT_INSTALL_VERSION} --sdk-version ${MN_DEFAULT_SDK_VERSION} --cli-version ${MN_DEFAULT_INSTALL_VERSION} --api-version ${MN_DEFAULT_INSTALL_VERSION} --web-ui-version ${MN_DEFAULT_INSTALL_VERSION}
 EOF
   }
 
@@ -2793,8 +2881,6 @@ EOF
     local component
     local -a components
 
-    INSTALL_PYTHON_SDK="N"
-    INSTALL_AGENTS="N"
     INSTALL_CLI="N"
     INSTALL_API="N"
 
@@ -2803,18 +2889,10 @@ EOF
       component="$(echo "$component" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
       case "$component" in
       all)
-        INSTALL_PYTHON_SDK="Y"
-        INSTALL_AGENTS="Y"
         INSTALL_CLI="Y"
         INSTALL_API="Y"
         ;;
-      agent | agents)
-        INSTALL_AGENTS="Y"
-        ;;
       none) ;;
-      sdk | python-sdk)
-        INSTALL_PYTHON_SDK="Y"
-        ;;
       cli)
         INSTALL_CLI="Y"
         ;;
@@ -2823,7 +2901,7 @@ EOF
         ;;
       "") ;;
       *)
-        print_error "Unknown Python component: $component"
+        print_error "Unknown client component: $component"
         usage
         exit 1
         ;;
@@ -2846,10 +2924,6 @@ EOF
     --no-syncthing) MN_SYNCTHING_ENABLED="0" ;;
     --start) START_NOW="Y" ;;
     --no-start) START_NOW="N" ;;
-    --python-sdk) INSTALL_PYTHON_SDK="Y" ;;
-    --no-python-sdk) INSTALL_PYTHON_SDK="N" ;;
-    --agents) INSTALL_AGENTS="Y" ;;
-    --no-agents) INSTALL_AGENTS="N" ;;
     --cli) INSTALL_CLI="Y" ;;
     --no-cli) INSTALL_CLI="N" ;;
     --api) INSTALL_API="Y" ;;
@@ -2878,17 +2952,17 @@ EOF
     --core-version=*)
       CORE_INSTALL_VERSION="${1#*=}"
       ;;
-    --python-sdk-version)
+    --sdk-version)
       shift
       if [ "$#" -eq 0 ]; then
-        print_error "--python-sdk-version requires a release tag such as ${MN_DEFAULT_INSTALL_VERSION}."
+        print_error "--sdk-version requires a release tag such as ${MN_DEFAULT_SDK_VERSION}."
         usage
         exit 1
       fi
-      PYTHON_SDK_INSTALL_VERSION="$1"
+      SDK_INSTALL_VERSION="$1"
       ;;
-    --python-sdk-version=*)
-      PYTHON_SDK_INSTALL_VERSION="${1#*=}"
+    --sdk-version=*)
+      SDK_INSTALL_VERSION="${1#*=}"
       ;;
     --cli-version)
       shift
@@ -3028,7 +3102,6 @@ EOF
 
   function finalize_binary_install_version() {
     # Only explicit component overrides may replace a snapshot's package pins.
-    MN_PYTHON_SDK_VERSION_OVERRIDE="${PYTHON_SDK_INSTALL_VERSION#v}"
     MN_CLI_VERSION_OVERRIDE="${CLI_INSTALL_VERSION#v}"
     MN_API_VERSION_OVERRIDE="${API_INSTALL_VERSION#v}"
     if [ -z "$INSTALL_VERSION" ] && [ -n "$CORE_INSTALL_VERSION" ]; then
@@ -3039,14 +3112,14 @@ EOF
 
     # Each component uses its explicit pin from the current release contract.
     CORE_INSTALL_VERSION="${CORE_INSTALL_VERSION:-$MN_DEFAULT_CORE_VERSION}"
-    PYTHON_SDK_INSTALL_VERSION="${PYTHON_SDK_INSTALL_VERSION:-$DEFAULT_PYTHON_SDK_INSTALL_VERSION}"
+    SDK_INSTALL_VERSION="v$(printf '%s' "${SDK_INSTALL_VERSION:-$MN_DEFAULT_SDK_VERSION}" | sed 's/^v//')"
     CLI_INSTALL_VERSION="${CLI_INSTALL_VERSION:-$DEFAULT_CLI_INSTALL_VERSION}"
     API_INSTALL_VERSION="${API_INSTALL_VERSION:-$DEFAULT_API_INSTALL_VERSION}"
     WEB_UI_INSTALL_VERSION="${WEB_UI_INSTALL_VERSION:-$DEFAULT_WEB_UI_INSTALL_VERSION}"
     PACKAGE_INDEX_VERSION="${PACKAGE_INDEX_VERSION:-$MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION}"
     MN_INSTALL_SUPPORT_VERSION="${MN_INSTALL_SUPPORT_VERSION:-$MN_DEFAULT_INSTALL_SUPPORT_VERSION}"
     mn_validate_version_tag_or_exit "$CORE_INSTALL_VERSION"
-    mn_validate_version_tag_or_exit "$PYTHON_SDK_INSTALL_VERSION"
+    mn_validate_version_tag_or_exit "$SDK_INSTALL_VERSION"
     mn_validate_version_tag_or_exit "$CLI_INSTALL_VERSION"
     mn_validate_version_tag_or_exit "$API_INSTALL_VERSION"
     mn_validate_version_tag_or_exit "$WEB_UI_INSTALL_VERSION"
@@ -3054,8 +3127,6 @@ EOF
     mn_validate_version_tag_or_exit "$MN_INSTALL_SUPPORT_VERSION"
     MN_INSTALL_VERSION="$INSTALL_VERSION"
     CORE_RELEASE_TAG="$CORE_INSTALL_VERSION"
-    MN_PYTHON_SDK_PACKAGE_VERSION="$(mn_package_version_from_tag "$PYTHON_SDK_INSTALL_VERSION")"
-    MN_PACKAGE_VERSION="$MN_PYTHON_SDK_PACKAGE_VERSION"
     MN_WEB_UI_PACKAGE_VERSION="${MN_WEB_UI_PACKAGE_VERSION:-$(mn_web_ui_package_version_from_tag "$WEB_UI_INSTALL_VERSION")}"
     RUNTIME_COMPOSE_TEMPLATE="${RUNTIME_COMPOSE_TEMPLATE:-${SCRIPT_DIR}/install_support/${MN_INSTALL_SUPPORT_VERSION}/docker-compose.yml}"
     PACKAGE_INDEX_FILE="${PACKAGE_INDEX_FILE:-${SCRIPT_DIR}/install_support/${PACKAGE_INDEX_VERSION}/package-index/python-packages.toml}"
@@ -3319,13 +3390,6 @@ EOF
     exit 1
   }
 
-  function should_install_python_packages() {
-    [ "$INSTALL_PYTHON_SDK" = "Y" ] ||
-      [ "$INSTALL_AGENTS" = "Y" ] ||
-      [ "$INSTALL_CLI" = "Y" ] ||
-      [ "$INSTALL_API" = "Y" ] ||
-      [ "$INSTALL_CONTEXT_ENGINE" = "Y" ]
-  }
 
   function validate_selections() {
 
@@ -3400,191 +3464,6 @@ PY_METADATA
     install_core_from_gar
   }
 
-  PIP_OWNED_INDEX_URL=""
-  PIP_DEPENDENCY_INDEX_ARGS=()
-
-  function normalize_python_distribution_name() {
-    "$MN_PYTHON_BIN" - "$1" <<'PY'
-import re
-import sys
-
-name = sys.argv[1].split("[", 1)[0].strip().lower()
-print(re.sub(r"[-_.]+", "_", name))
-PY
-  }
-
-  function bundled_wheel_for_requirement() {
-    local requirement="$1"
-    local package_part version dist_name wheel_dir wheel
-
-    case "$requirement" in
-    *"=="*) ;;
-    *) return 1 ;;
-    esac
-
-    package_part="${requirement%%==*}"
-    package_part="${package_part%%[*}"
-    version="${requirement#*==}"
-    version="${version%%[[:space:];,<>=!~]*}"
-    [ -n "$package_part" ] && [ -n "$version" ] || return 1
-
-    dist_name="$(normalize_python_distribution_name "$package_part")"
-    wheel_dir="${MN_BUNDLED_WHEEL_DIR:-${SCRIPT_DIR}/install_support/${INSTALL_VERSION}/python-wheels}"
-    [ -d "$wheel_dir" ] || return 1
-
-    wheel="$(find "$wheel_dir" -maxdepth 1 -type f -name "${dist_name}-${version}-*.whl" -print | head -n 1 || true)"
-    [ -n "$wheel" ] || return 1
-    printf '%s\n' "$wheel"
-  }
-
-  function resolve_python_index_url() {
-    local url="$MN_PIP_INDEX_URL"
-    if [ -z "$url" ]; then
-      if [ -n "$MN_GAR_PROJECT" ]; then
-        url="https://${MN_GAR_LOCATION}-python.pkg.dev/${MN_GAR_PROJECT}/${MN_GAR_REPOSITORY}/simple/"
-      else
-        url="$MN_DEFAULT_PIP_INDEX_URL"
-      fi
-    fi
-    case "$url" in
-    */) printf '%s' "$url" ;;
-    *) printf '%s/' "$url" ;;
-    esac
-  }
-
-  function prepare_pip_index_args() {
-    local index_url
-    index_url="$(resolve_python_index_url)"
-    PIP_OWNED_INDEX_URL="$index_url"
-    if [ -n "$MN_PIP_EXTRA_INDEX_URL" ]; then
-      PIP_DEPENDENCY_INDEX_ARGS=(
-        --index-url "$index_url"
-        --extra-index-url "$MN_PIP_EXTRA_INDEX_URL"
-      )
-    else
-      PIP_DEPENDENCY_INDEX_ARGS=(--index-url "$index_url")
-    fi
-  }
-
-  function indexed_requirements_for_group() {
-    local group="$1"
-    "$MN_PYTHON_BIN" - "$PACKAGE_INDEX_FILE" "$group" <<'PY'
-from __future__ import annotations
-
-import sys
-import tomllib
-from pathlib import Path
-
-index_file = Path(sys.argv[1])
-group = sys.argv[2]
-data = tomllib.loads(index_file.read_text())
-
-def requirement(package: dict) -> str:
-    name = package["name"]
-    extras = package.get("default_extras") or []
-    if extras:
-        name = f"{name}[{','.join(extras)}]"
-    version = str(package.get("version") or "").strip().lstrip("vV")
-    return f"{name}=={version}" if version else name
-
-for package in data.get("packages", []):
-    groups = package.get("installer_groups") or []
-    if group == "__binary_default__":
-        selected = bool(package.get("binary_default"))
-    else:
-        selected = group in groups
-    if selected:
-        print(requirement(package))
-PY
-  }
-
-  function install_indexed_group() {
-    local group="$1"
-    local requirement package_name package_version pinned_requirement label bundled_wheel dependency_requirement installed="N"
-    local dependency_links=()
-    while IFS= read -r requirement; do
-      [ -n "$requirement" ] || continue
-      package_name="$(printf '%s' "$requirement" | sed -E 's/\[.*$//; s/[<>=!~].*$//')"
-      package_version=""
-      case "$package_name" in
-      mirrorneuron-python-sdk) package_version="$MN_PYTHON_SDK_VERSION_OVERRIDE" ;;
-      esac
-      if [ -n "$package_version" ]; then
-        pinned_requirement="${requirement%%[<>=!~]*}==${package_version}"
-      else
-        case "$requirement" in
-        *"=="* | *">="* | *"<="* | *"~="* | *"!="* | *">"* | *"<"*) pinned_requirement="$requirement" ;;
-        *) pinned_requirement="${requirement}==${MN_PACKAGE_VERSION}" ;;
-        esac
-      fi
-      label="$(printf '%s' "$pinned_requirement" | tr -c 'A-Za-z0-9_.-' '_')"
-      dependency_requirement="$pinned_requirement"
-      dependency_links=()
-      if bundled_wheel="$(bundled_wheel_for_requirement "$pinned_requirement")"; then
-        local wheel_extras=""
-        case "$pinned_requirement" in
-        *\[*\]*)
-          wheel_extras="[${pinned_requirement#*[}"
-          wheel_extras="${wheel_extras%%]*}]"
-          ;;
-        esac
-        dependency_requirement="${bundled_wheel}${wheel_extras}"
-        dependency_links=(--find-links "$(dirname "$bundled_wheel")")
-        run_quiet "install-${label}" "$VENV_DIR/bin/pip" install \
-          --no-deps --force-reinstall "${bundled_wheel}${wheel_extras}"
-      else
-        run_quiet "install-${label}" "$VENV_DIR/bin/pip" install \
-          --index-url "$PIP_OWNED_INDEX_URL" \
-          --no-deps --force-reinstall "$pinned_requirement"
-      fi
-      # Bash 3.2 treats empty arrays as unset under nounset; omit optional arguments.
-      run_quiet "dependencies-${label}" "$VENV_DIR/bin/pip" install \
-        "${PIP_DEPENDENCY_INDEX_ARGS[@]}" ${dependency_links[@]+"${dependency_links[@]}"} --constraint "$VENV_DIR/mn-release-constraints.txt" "$dependency_requirement"
-      installed="Y"
-    done < <(indexed_requirements_for_group "$group")
-    if [ "$installed" != "Y" ]; then
-      print_error "No packages in ${PACKAGE_INDEX_FILE} matched installer group '${group}'."
-      exit 1
-    fi
-  }
-
-  function install_indexed_group_if_available() {
-    local group="$1"
-    local description="$2"
-    if [ -n "$(indexed_requirements_for_group "$group")" ]; then
-      install_indexed_group "$group"
-    else
-      print_warning "No ${description} are listed in ${PACKAGE_INDEX_FILE}; skipping them for ${INSTALL_VERSION}."
-    fi
-  }
-
-  function install_python_packages() {
-    "$MN_PYTHON_BIN" -m venv "$VENV_DIR" >/dev/null 2>&1
-    run_quiet "pip-upgrade" "$VENV_DIR/bin/pip" install --upgrade pip
-    prepare_pip_index_args
-    "$MN_PYTHON_BIN" - "$PACKAGE_INDEX_FILE" "$MN_PYTHON_SDK_VERSION_OVERRIDE" \
-      >"$VENV_DIR/mn-release-constraints.txt" <<'PYTHON'
-import sys, tomllib
-names = ("mirrorneuron-python-sdk",)
-overrides = dict(zip(names, sys.argv[2:]))
-for package in tomllib.loads(open(sys.argv[1]).read())["packages"]:
-    version = overrides.get(package["name"]) or package["version"]
-    print(f"{package['name']}=={version}")
-PYTHON
-    if [ "$INSTALL_PYTHON_SDK" = "Y" ]; then
-      install_indexed_group sdk
-    fi
-    if [ "$MN_INSTALL_ROLE" != "client" ]; then
-      install_indexed_group runtime-node
-    fi
-    if [ "$INSTALL_CONTEXT_ENGINE" = "Y" ]; then
-      install_indexed_group membrane-runtime
-    fi
-    if [ "$INSTALL_AGENTS" = "Y" ]; then
-      install_indexed_group_if_available agent "packaged agents"
-    fi
-    run_quiet "python-dependency-check" "$VENV_DIR/bin/pip" check
-  }
 
   function compose_profiles() {
     local profiles=()
@@ -3766,7 +3645,7 @@ PYTHON
   }
 
   function write_runtime_compose_files() {
-    local context_auth_token profiles network_name network_external network_token redis_password mn_cookie runtime_skills_root runtime_agents_root runtime_package_index context_memory_enabled otterdesk_context_memory_enabled membrane_engine_tag membrane_engine_image litellm_gateway_bind_host api_host
+    local context_auth_token profiles network_name network_external network_token redis_password mn_cookie runtime_skills_root runtime_motifs_root runtime_package_index context_memory_enabled otterdesk_context_memory_enabled membrane_engine_tag membrane_engine_image litellm_gateway_bind_host api_host
     local grpc_auth_token grpc_admin_token runtime_port_settings
     grpc_auth_token="$(resolve_secret_file "${MN_GRPC_AUTH_TOKEN:-}" "${INSTALL_DIR}/grpc_auth.token" "MN_GRPC_AUTH_TOKEN")"
     grpc_admin_token="$(resolve_secret_file "${MN_GRPC_ADMIN_TOKEN:-}" "${INSTALL_DIR}/grpc_admin.token" "MN_GRPC_ADMIN_TOKEN")"
@@ -3780,7 +3659,7 @@ PYTHON
     redis_password="$(resolve_redis_password "mirror_neuron_password_admin")"
     mn_cookie="$(resolve_mn_cookie)"
     runtime_skills_root="${MN_SKILLS_ROOT:-${MN_HOST_HOME_DIR}/skills}"
-    runtime_agents_root="${MN_AGENTS_ROOT:-}"
+    runtime_motifs_root="${MN_MOTIFS_ROOT:-}"
     runtime_package_index="${MN_PACKAGE_INDEX_FILE:-}"
     membrane_engine_tag="${MN_MEMBRANE_ENGINE_IMAGE_TAG:-$(mn_default_membrane_engine_tag)}"
     if [[ "$membrane_engine_tag" != v* ]]; then
@@ -3876,7 +3755,7 @@ MN_BLUEPRINT_REPO=${MN_BLUEPRINT_REPO:-https://github.com/MirrorNeuronLab/mn-blu
 MN_BLUEPRINT_LOCAL=${MN_BLUEPRINT_LOCAL:-}
 MN_WORKSPACE_ROOT=${MN_WORKSPACE_ROOT:-}
 MN_CONNECT_URL=${MN_CONNECT_URL:-}
-MN_AGENTS_ROOT=${runtime_agents_root}
+MN_MOTIFS_ROOT=${runtime_motifs_root}
 MN_SKILLS_ROOT=${runtime_skills_root}
 MN_PACKAGE_INDEX_FILE=${runtime_package_index}
 MN_PIP_INDEX_URL=${MN_PIP_INDEX_URL:-${MN_PYTHON_INDEX_URL:-${MN_DEFAULT_PIP_INDEX_URL}}}
@@ -3939,8 +3818,6 @@ EOF
     INSTALL_WEB_UI="N"
     NON_INTERACTIVE="Y"
   fi
-  INSTALL_PYTHON_SDK="Y"
-
   mn_prepare_installer_paths
   print_header
 
@@ -3949,8 +3826,6 @@ EOF
     INSTALL_WEB_UI=$(ask "Install the Web UI?" "$INSTALL_WEB_UI")
     INSTALL_REDIS=$(ask "Enable Redis?" "$INSTALL_REDIS")
     INSTALL_CONTEXT_ENGINE=$(ask "Enable the Membrane context engine?" "$INSTALL_CONTEXT_ENGINE")
-    INSTALL_PYTHON_SDK=$(ask "Install the Python SDK?" "$INSTALL_PYTHON_SDK")
-    INSTALL_AGENTS=$(ask "Install agent packages?" "$INSTALL_AGENTS")
     INSTALL_CLI=$(ask "Install the CLI?" "$INSTALL_CLI")
     INSTALL_API=$(ask "Install the API?" "$INSTALL_API")
     START_NOW=$(ask "Start the runtime after installation?" "$START_NOW")
@@ -3978,11 +3853,10 @@ EOF
   mn_install_client_stage
 
   mn_begin_runtime_install || return 1
-  if should_install_python_packages; then
-    mn_ensure_python_package_index_file
-    resolve_python_runtime
-    ensure_pip
-  fi
+  # Blueprint skill dependencies resolve from this index at runtime.
+  mn_ensure_python_package_index_file
+  resolve_python_runtime
+  ensure_pip
   if [ "$MN_EXISTING_INSTALL" = "Y" ]; then mn_remove_existing_install_paths; fi
 
   print_step "Installing MirrorNeuron Core ${CORE_INSTALL_VERSION}"
@@ -3991,18 +3865,18 @@ EOF
   print_step "Writing Compose runtime configuration"
   write_runtime_compose_files
 
-  if should_install_python_packages; then
-    print_step "Installing selected Python packages and dependencies"
-    (install_python_packages) &
-    spinner $! "Installing Python packages"
-  else
-    print_step "Python component installation disabled by selection."
-  fi
+  print_step "Installing mn-sdk ${SDK_INSTALL_VERSION}"
+  (
+    "$MN_PYTHON_BIN" -m venv "$VENV_DIR" >/dev/null 2>&1
+    run_quiet "pip-upgrade" "$VENV_DIR/bin/pip" install --upgrade pip
+    run_quiet "install-mn-sdk" mn_install_released_sdk "$SDK_INSTALL_VERSION" "$INSTALL_CONTEXT_ENGINE"
+  ) &
+  spinner $! "Installing mn-sdk and its host services"
 
   mn_install_web_package "${MN_WEB_UI_DIST_DIR:-}"
   mn_configure_installed_runtime
 
-  print_detail "SDK ${PYTHON_SDK_INSTALL_VERSION}; CLI ${CLI_INSTALL_VERSION}; API ${API_INSTALL_VERSION}; Web UI ${WEB_UI_INSTALL_VERSION}"
+  print_detail "SDK ${SDK_INSTALL_VERSION}; CLI ${CLI_INSTALL_VERSION}; API ${API_INSTALL_VERSION}; Web UI ${WEB_UI_INSTALL_VERSION}"
   if [ "$INSTALL_CLI" = "Y" ]; then
     print_detail "CLI: mn"
   fi

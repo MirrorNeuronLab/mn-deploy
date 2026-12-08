@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Publish one mn-sdk release as the GAR generic package mn-sdk: native host
+# binaries for each platform, the Linux worker CLI, the authoring wheel and the
+# mn-motifs catalog. Every file has a .sha256 file; install.sh verifies both.
+set -euo pipefail
+scripts=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=../release/commands.sh
+source "$scripts/release/commands.sh"
+version=""
+project=${MN_GAR_PROJECT:-mirrorneuron-public-packages}
+location=${MN_GAR_LOCATION:-us-central1}
+repository=${MN_SDK_GAR_REPOSITORY:-mirrorneuron-binaries}
+artifacts=""
+output=""
+apply=false
+usage() {
+  echo "Usage: scripts/publish.sh sdk --version vX.Y.Z [--project P] [--location L] [--repository R] [--artifacts DIR | --output DIR] [--apply]"
+  echo "Builds from the sibling mn-sdk and mn-motifs checkouts unless --artifacts names a built release."
+  echo "--output DIR builds the release into DIR without uploading."
+}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+  --version | --project | --location | --repository | --artifacts | --output)
+    if [[ $# -lt 2 || -z $2 ]]; then
+      printf 'error: %s requires a value\n' "$1" >&2
+      exit 2
+    fi
+    case "$1" in
+    --version) version=$2 ;;
+    --project) project=$2 ;;
+    --location) location=$2 ;;
+    --repository) repository=$2 ;;
+    --artifacts) artifacts=$2 ;;
+    --output) output=$2 ;;
+    esac
+    shift 2
+    ;;
+  --apply)
+    apply=true
+    shift
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+  esac
+done
+version="v${version#v}"
+"$scripts/artifacts.sh" tag "$version" >/dev/null
+targets=(aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu)
+commands=(mn-sdk mn-runtime mn-native-sdk-grpc)
+files=("mn_sdk-${version#v}-py3-none-any.whl" mn-motifs.tar.gz)
+for target in "${targets[@]}"; do
+  for command in "${commands[@]}"; do files+=("$command-$target"); done
+done
+for file in "${files[@]}"; do printf '%s\n' "$location/$project/$repository/mn-sdk@$version/$file"; done
+[ "$apply" = true ] || [ -n "$output" ] || exit 0
+
+workspace=${MN_SDK_SOURCE_ROOT:-$(cd "$scripts/../.." && pwd)}
+sdk=$workspace/mn-sdk
+motifs=$workspace/mn-motifs
+stage=$(mktemp -d "${TMPDIR:-/tmp}/mn-sdk-publish.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+
+build_release() {
+  local out=$1 target command rust_version declared
+  for repo in "$sdk" "$motifs"; do
+    if [ -n "$(git -C "$repo" status --porcelain)" ]; then
+      echo "Commit or stash changes in $repo before publishing." >&2
+      exit 1
+    fi
+  done
+  declared=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$sdk/python/pyproject.toml" | head -n 1)
+  [ "$declared" = "${version#v}" ] || {
+    echo "mn-sdk/python declares $declared, not ${version#v}" >&2
+    exit 1
+  }
+  declared=$(sed -n '/^\[workspace.package\]/,/^\[/ s/^version = "\(.*\)"$/\1/p' "$sdk/rust/Cargo.toml")
+  [ "$declared" = "${version#v}" ] || {
+    echo "mn-sdk/rust declares $declared, not ${version#v}" >&2
+    exit 1
+  }
+  mkdir -p "$out"
+  for target in aarch64-apple-darwin x86_64-apple-darwin; do
+    rustup target add "$target" >/dev/null
+    cargo build --locked --release --manifest-path "$sdk/rust/Cargo.toml" --target "$target" \
+      --target-dir "$stage/target" -p mn-sdk-cli -p mn-sdk-runtime --bins
+    for command in "${commands[@]}"; do
+      install -m 755 "$stage/target/$target/release/$command" "$out/$command-$target"
+    done
+  done
+  # Linux hosts and workers share Core's Debian baseline, so one glibc floor
+  # covers both. The x86_64 build cross-links from the arm64 container.
+  rust_version=$(rustc --version | awk '{print $2}')
+  podman run --rm --platform linux/arm64 --security-opt label=disable \
+    --volume "$sdk:/src:ro" --volume "$out:/output:rw" --workdir /src/rust \
+    --env CARGO_TARGET_DIR=/tmp/target \
+    --env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
+    --env CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc \
+    --env CXX_x86_64_unknown_linux_gnu=x86_64-linux-gnu-g++ \
+    "docker.io/library/rust:${rust_version}-bookworm" sh -ec '
+      apt-get update -qq
+      apt-get install -y -qq gcc-x86-64-linux-gnu g++-x86-64-linux-gnu libc6-dev-amd64-cross >/dev/null
+      rustup target add x86_64-unknown-linux-gnu >/dev/null
+      for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+        cargo build --locked --release --target "$target" -p mn-sdk-cli -p mn-sdk-runtime --bins
+        for command in mn-sdk mn-runtime mn-native-sdk-grpc; do
+          install -m 755 "/tmp/target/$target/release/$command" "/output/$command-$target"
+        done
+      done'
+  "${MN_PYTHON:-python3.12}" -m pip wheel --quiet --no-deps --wheel-dir "$out" "$sdk/python"
+  git -C "$motifs" archive --format=tar.gz --output "$out/mn-motifs.tar.gz" HEAD
+  for file in "${files[@]}"; do (cd "$out" && sha256_file "$file" >"$file.sha256"); done
+}
+
+if [ -n "$output" ]; then
+  build_release "$output"
+  exit 0
+fi
+if [ -z "$artifacts" ]; then
+  artifacts="$stage/release"
+  build_release "$artifacts"
+fi
+# Validate the entire release before its first upload.
+mkdir "$stage/upload"
+for file in "${files[@]}"; do
+  expected=$(awk 'NR==1 {print $1}' "$artifacts/$file.sha256")
+  actual=$(sha256_file "$artifacts/$file")
+  [[ "$expected" =~ ^[0-9a-f]{64}$ && "${actual%% *}" = "$expected" ]] || {
+    echo "Invalid checksum for $file" >&2
+    exit 1
+  }
+  cp "$artifacts/$file" "$artifacts/$file.sha256" "$stage/upload/"
+done
+host=$(rustc -vV | awk '$1 == "host:" {print $2}')
+identity=$("$artifacts/mn-sdk-$host" --version)
+[ "$identity" = "mn-sdk ${version#v}" ] || {
+  echo "mn-sdk-$host reports '$identity', expected ${version#v}" >&2
+  exit 1
+}
+gcloud=${MN_GCLOUD_BIN:-gcloud}
+"$gcloud" artifacts generic upload --project="$project" --location="$location" --repository="$repository" \
+  --package=mn-sdk --version="$version" --source-directory="$stage/upload" --skip-existing
+for path in "$stage/upload/"*; do
+  url="https://artifactregistry.googleapis.com/download/v1/projects/$project/locations/$location/repositories/$repository/files/mn-sdk%3A$version%3A${path##*/}:download?alt=media"
+  curl --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors -fsSL "$url" -o "$stage/download"
+  cmp "$path" "$stage/download" || {
+    echo "Published bytes differ for mn-sdk $version ${path##*/}" >&2
+    exit 1
+  }
+done

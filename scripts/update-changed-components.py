@@ -217,15 +217,7 @@ def plan(workspace, only):
             if count != 1:
                 raise RuntimeError(f"Cannot pin static Python version: {project_path}")
             metadata[str(relative / "pyproject.toml")] = updated
-    settings = {
-        "mirrorneuron-python-sdk": "MN_DEFAULT_PYTHON_SDK_VERSION",
-    }
     installer = source
-    for package in selected:
-        if package["name"] in settings:
-            installer = pin(
-                installer, settings[package["name"]], "v" + package["version"]
-            )
     compose_source = (deploy / "docker-compose.yml").read_text()
     compose = compose_source
     for component in components:

@@ -96,14 +96,9 @@ def test_release_preparation_reads_package_index_with_bash_32(tmp_path):
 
     index = tmp_path / "package-index" / "python-packages.toml"
     index.parent.mkdir()
-    # A historical index can still contain Python CLI/API packages. Only the
-    # Python SDK takes its installer version from this index.
+    # A historical index can still contain Python CLI/API packages; none of
+    # them sets an installer version.
     index.write_text("""\
-[[packages]]
-name = "mirrorneuron-python-sdk"
-path = "mn-python-sdk"
-version = "1.3.51"
-
 [[packages]]
 name = "mirrorneuron-cli"
 path = "mn-cli"
@@ -166,7 +161,6 @@ prepare_release_metadata
         "PIN:MN_DEFAULT_MEMBRANE_CONTEXT_ENGINE_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_INSTALL_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_INSTALL_SUPPORT_VERSION=v1.3.55",
-        "PIN:MN_DEFAULT_PYTHON_SDK_VERSION=v1.3.51",
         "COMMIT:mn-deploy <install.sh> <package-index/python-packages.toml> "
         "<docker-compose.yml> <install_support/v1.3.55>",
         "COMMIT:mn-api <pyproject.toml> <component with spaces/pyproject.toml>",
@@ -511,30 +505,6 @@ def test_wheel_gate_catches_blueprint_extra_conflict(tmp_path):
         validator.validate(index, tmp_path)
 
 
-def test_sdk_components_remain_a_runtime_version_group(tmp_path):
-    repo = repository(tmp_path, "mn-python-sdk")
-    (repo / "packages/common").mkdir(parents=True)
-    for path, name in [
-        (repo, "mirrorneuron-python-sdk"),
-        (repo / "packages/common", "mn-python-sdk-common"),
-    ]:
-        (path / "pyproject.toml").write_text(
-            f'[project]\nname="{name}"\ndynamic=["version"]\n'
-        )
-    commit(repo)
-    git(repo, "tag", "v1.2.3")
-    (repo / "packages/common/code.py").write_text("changed\n")
-    commit(repo)
-    index = tmp_path / "index.toml"
-    index.write_text(
-        '[[packages]]\nname="mirrorneuron-python-sdk"\npath="mn-python-sdk"\nversion = "1.2.3"\n\n[[packages]]\nname="mn-python-sdk-common"\npath="mn-python-sdk/packages/common"\nversion = "1.2.3"\n'
-    )
-    indexer.synchronize(index, tmp_path, "1.9.0", independent=True, baseline="v1.2.3")
-    assert [
-        p["version"] for p in indexer.tomllib.loads(index.read_text())["packages"]
-    ] == ["1.2.4", "1.2.4"]
-
-
 def dependency_workspace(tmp_path, requirements, *, static=False):
     sdk = repository(tmp_path, "mn-python-sdk")
     common = sdk / "packages/common"
@@ -568,44 +538,6 @@ def dependency_workspace(tmp_path, requirements, *, static=False):
     return index, sdk, common
 
 
-@pytest.mark.parametrize("static", [False, True])
-def test_dependency_floors_promote_entire_sdk_group_and_retry_is_stable(
-    tmp_path, static
-):
-    # Reproduce the failed release: unchanged 1.3.53 packages need 1.3.58.dev*.
-    index, sdk, common = dependency_workspace(
-        tmp_path,
-        ['MN_python.SDK_common>=1.3.58.dev0,<2; sys_platform == "win32"'],
-        static=static,
-    )
-    indexer.synchronize(index, tmp_path, "1.3.59", independent=True, baseline="v1.3.58")
-    records = indexer.tomllib.loads(index.read_text())["packages"]
-    assert [p["version"] for p in records] == ["1.3.58", "1.3.58", "1.3.53"]
-    assert records[0]["source_hash"] == records[1]["source_hash"]
-    if static:
-        assert all(
-            'version = "1.3.58"' in (p / "pyproject.toml").read_text()
-            for p in (sdk, common)
-        )
-        commit(sdk)
-    before = index.read_text()
-    indexer.synchronize(index, tmp_path, "1.3.59", independent=True)
-    assert index.read_text() == before
-
-
-def test_incompatible_group_requirements_fail_before_any_metadata_write(tmp_path):
-    index, sdk, common = dependency_workspace(
-        tmp_path, ["mn-python-sdk-common<1.3.58"], static=True
-    )
-    paths = [index, sdk / "pyproject.toml", common / "pyproject.toml"]
-    before = [p.read_text() for p in paths]
-    with pytest.raises(SystemExit, match="No compatible stable version"):
-        indexer.synchronize(
-            index, tmp_path, "1.3.59", independent=True, baseline="v1.3.58"
-        )
-    assert [p.read_text() for p in paths] == before
-
-
 def test_dependency_promotion_preview_is_read_only(tmp_path, capsys):
     index, sdk, common = dependency_workspace(tmp_path, [], static=True)
     paths = [index, sdk / "pyproject.toml", common / "pyproject.toml"]
@@ -615,19 +547,6 @@ def test_dependency_promotion_preview_is_read_only(tmp_path, capsys):
     )
     assert [p.read_text() for p in paths] == before
     assert "mirrorneuron-python-sdk: 1.3.53 -> 1.3.58" in capsys.readouterr().err
-
-
-def test_manual_sdk_static_version_is_preserved_for_every_component(tmp_path):
-    index, sdk, _ = dependency_workspace(tmp_path, [], static=True)
-    project = sdk / "pyproject.toml"
-    project.write_text(
-        project.read_text().replace('version="1.3.53"', 'version="1.3.60"')
-    )
-    commit(sdk)
-    indexer.synchronize(index, tmp_path, "1.3.59", independent=True, baseline="v1.3.58")
-    assert [
-        p["version"] for p in indexer.tomllib.loads(index.read_text())["packages"]
-    ] == ["1.3.60", "1.3.60", "1.3.53"]
 
 
 @pytest.mark.parametrize(

@@ -283,14 +283,7 @@ gcloud artifacts generic download \
 
 ## Install From Public GAR
 
-Run `./install.sh --no-runtime --yes` to install the three Wasm clients from the version pinned in the installer. The Python SDK is available separately.
-
-```bash
-python -m pip install \
-  --index-url https://us-central1-python.pkg.dev/mirrorneuron-public-packages/agent-skills/simple/ \
-  --extra-index-url https://pypi.org/simple \
-  mirrorneuron-python-sdk
-```
+Run `./install.sh --no-runtime --yes` to install the three Wasm clients from the version pinned in the installer. The SDK installs from the `mn-sdk` generic package in `mirrorneuron-binaries`; `./install.sh` downloads and verifies it.
 
 Binary installer example:
 

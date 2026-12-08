@@ -438,8 +438,7 @@ The Python publisher path printed by `setup_google_artifact_registry.sh` also fo
 
 This helper keeps `MN_DEFAULT_CORE_VERSION` and `MN_DEFAULT_INSTALL_VERSION`
 unchanged. Changed Python projects receive independent
-patch versions using the existing source fingerprints and dependency planner;
-the SDK and its components remain one version group. Changed Web UI source
+patch versions using the existing source fingerprints and dependency planner. Changed Web UI source
 receives the next npm patch version. Unchanged packages retain their pins.
 Changed Core and Membrane images are rebuilt from committed HEAD and published
 under their existing numeric/`v` tags. Docker `latest` is updated only with
@@ -536,8 +535,7 @@ see [Google's npm package contract](https://docs.cloud.google.com/artifact-regis
 - Use `./install.sh` or `./install.sh --mode binary` for release/package installs,
   `./install_dev.sh --mode github` for repository installs, or `./install_dev.sh`
   from a monorepo checkout for editable local installs.
-- Local mode resolves the SDK, every SDK component under
-  `mn-python-sdk/packages/`, the CLI, API, local agent packages, and selected skill projects together
+- Local mode resolves the CLI, API, local agent packages, and selected skill projects together
   from sibling repositories. This prevents internal dependencies from falling
   back to GAR and allows local installs to use newly created MirrorNeuron
   packages before they are published to the package registry.
@@ -556,10 +554,16 @@ see [Google's npm package contract](https://docs.cloud.google.com/artifact-regis
   release tags.
 - Use `--version v1.2.8` to install a matching released set of core, CLI, SDK,
   API, Web UI, package metadata, and runtime support files. In binary mode,
-  `--core-version`, `--python-sdk-version`, `--cli-version`, `--api-version`,
+  `--core-version`, `--sdk-version`, `--cli-version`, `--api-version`,
   and `--web-ui-version` can override those components independently; for
-  example, `./install.sh --core-version v1.2.24 --python-sdk-version v1.2.24
+  example, `./install.sh --core-version v1.2.24 --sdk-version v0.1.1
 --cli-version v1.2.24 --api-version v1.2.24 --web-ui-version v1.2.24`.
+- Binary installs download `mn-sdk` from the public GAR generic package
+  `mirrorneuron-binaries/mn-sdk`: the native `mn-sdk`, `mn-runtime` and
+  `mn-native-sdk-grpc` host binaries for the platform, the Linux worker CLI,
+  the authoring wheel and the agent catalog, each checked against its
+  published `.sha256`. Publish a release with
+  `scripts/publish.sh sdk --version vX.Y.Z --apply`.
   With no version flags, binary installs use `v1.3.47` for Core, SDK, CLI, API,
   Web UI, the package index, Membrane, and installer support.
 - Versioned installer support files live under `install_support/<version>/`.
@@ -587,7 +591,7 @@ ensure-context-engine` performs the same package preparation for an existing
   and runtime images come from the `mirrorneuron-runtime` Docker repository.
 - Binary mode installs agent definitions and the Membrane Python runtime from
   that package repository and uses the versioned Membrane GAR image. It does
-  not clone `mn-agents` or `Membrane`; repository checkouts remain development
+  not clone `mn-motifs` or `Membrane`; repository checkouts remain development
   inputs for GitHub/local modes.
 - Binary mode does not preinstall skill packages. Each blueprint installs its
   declared skill dependencies when they are needed.
@@ -673,31 +677,11 @@ ensure-context-engine` performs the same package preparation for an existing
     --version v1.2.8
   ```
 
-## Optional Python SDK components
+## Python package index
 
-The current SDK installer group includes `mn-blueprint-blocks` for binary and
-GitHub installs. GitHub component selection uses the indexed group and source
-path, including distributions without the `mn-python-sdk-` name prefix. Local
-installs already include `packages/blueprint-blocks` through component discovery.
-The release inventory publishes it with the shared SDK version. This installer
-change is unreleased and requires a new install-support snapshot; historical
-snapshots keep their original package selections.
-
-The Python package index includes independently built SDK component projects
-under `mn-python-sdk/packages/`. Local source installation resolves every SDK
-component and the runtime in one editable transaction, so
-no internal SDK dependency falls back to GAR. GitHub source installation uses
-the SDK installer group, and binary installation selects versioned wheels from
-the same inventory and preserves extras when using a bundled wheelhouse. Local
-installation also imports the SDK and runtime before accepting the
-new virtual environment. If sibling checkouts are revision-incompatible,
-installation stops before service startup and restores the previous virtual
-environment.
-
-RAG, models, MCP, collaboration, and Job response engines are not binary or
-GitHub installer defaults. Local development installs bind their distributions
-to sibling source checkouts, while blueprints and native response services
-still decide which capabilities to enable or prepare at runtime. A new release
+`package-index/python-packages.toml` lists the skill, agent and Membrane Python
+projects. It no longer lists the legacy `mn-python-sdk` packages; the SDK ships
+as the GAR generic package `mn-sdk` (see "SDK"). A new release
 must publish the indexed packages and refresh its version pins and
 install-support snapshot together. Release preparation compares tracked package inputs with the previous release
 and automatically increments changed packages by one patch. The planner then
@@ -706,12 +690,9 @@ the lowest compatible final `MAJOR.MINOR.PATCH`, including when a requirement
 uses a development minimum such as `>=1.3.58.dev83`. It never selects development
 versions or lowers existing versions. Conflicting requirements stop preparation
 before metadata changes. Unchanged packages retain their versions when compatible;
-manually advanced static versions are preserved. The SDK
-and its component wheels share one version group because blueprint capability
-defaults derive from SDK identity. Skills, agents, and Membrane Python
+manually advanced static versions are preserved. Skills, agents, and Membrane Python
 projects advance independently. The CLI, API, and support Wasm releases share
-a version so each client can use its matching support component. Missing SDK index entries fail preparation;
-historical snapshots remain immutable. The aggregate release builds and verifies the complete Python
+a version so each client can use its matching support component. Historical snapshots remain immutable. The aggregate release builds and verifies the complete Python
 inventory and self-contained Web UI package directly from sibling worktrees in
 GAR before it pushes the prepared source tags. `scripts/release.sh all` uses `uv` to
 create its dedicated Python publishing environment and install the required
@@ -847,7 +828,7 @@ the serving integration in the worker environment before enabling live managed
 turns. Tokenization and context processing must remain on CPU.
 
 Membrane no longer contains Python packages. mn-sdk ships Membrane's client
-logic as a WIT component inside its own wheel, so the experimental install adds
+logic as a WIT component inside its own wheel, so the install adds
 only the `context` extra (wasmtime). mn-python-sdk still depends on the
 published `mirrorneuron-membrane-python-sdk` 2.2.x; local installs of that SDK
 build it from Membrane's `legacy-python` tag. The package index no longer lists
@@ -908,11 +889,11 @@ and endpoint-publication contracts plus `tests/test_job_ui_proxy.py`. The
 `--two-runtimes` phase exercises the browser URL through the real HTTP surface
 and both native gateways, including assets, video streaming and WebSockets.
 
-## Experimental SDK
+## SDK
 
-`./install_dev.sh --use-experimental-sdk --no-start` builds the Rust-based `mn-sdk`, its Python authoring interface and its native host lifecycle commands. Local mode reads the sibling `mn-sdk` checkout. GitHub mode builds the selected source ref. Omit the flag to use the existing Python SDK.
+`./install_dev.sh --no-start` builds the Rust-based `mn-sdk`, its Python authoring interface and its native host lifecycle commands. Local mode reads the sibling `mn-sdk` checkout. GitHub mode builds the selected source ref. The legacy `mn-python-sdk` is no longer installed by `install_dev.sh`.
 
-The experimental source install reads agent templates from the portable catalog. It installs executable handler factories and the selected WIT skill providers into the host environment. GitHub mode keeps the skill checkout under its commit ID. When Membrane is enabled, the installer includes its gRPC client for source indexing and review memory.
+The source install reads agent templates from the portable catalog. It installs executable handler factories and the selected WIT skill providers into the host environment. GitHub mode keeps the skill checkout under its commit ID. When Membrane is enabled, the installer includes its gRPC client for source indexing and review memory.
 
 The Rust runtime verifies its authenticated native SDK before starting Core.
 When another installation occupies the default native SDK, API or Web UI port,

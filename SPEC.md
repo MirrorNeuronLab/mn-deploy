@@ -140,9 +140,9 @@ Local-mode Python resolution presents the SDK, every sibling SDK component,
 and the other selected Python projects to pip in one
 editable install transaction. Dependencies between MirrorNeuron packages must
 resolve from those workspace checkouts, including packages that have not yet
-been published. Local agent packages participate even with `--no-skills`, so
-block compilation can fingerprint default implementations before isolated worker
-preparation. `MN_AGENTS_ROOT` selects their source checkout when supplied.
+been published. Runtime-node agent templates are JSON in the `mn-motifs`
+catalog, not Python packages; `MN_MOTIFS_ROOT` selects that catalog when
+supplied.
 `--no-skills` excludes optional blueprint capabilities but
 retains skills imported by installed runtime services, including the Job
 response engine and its local dependency closure. Package-index resolution
@@ -239,7 +239,7 @@ release plans only for matching package versions, source fingerprints and build
 formats. Existing uploads require exact GAR hashes; a rebuilt retry can restore
 the matching original cached build but cannot accept different published bytes.
 Plans reserve versions recorded by earlier completed builds. Changed package
-inputs advance to a new patch, with SDK version grouping and dependency checks
+inputs advance to a new patch, with dependency checks
 preserved, even if an earlier attempt stopped before updating the main index.
 Full automatic releases skip version numbers already used by support snapshots.
 Full and component releases pin the Web UI version in the installer. They
@@ -334,26 +334,11 @@ contract suite in `mn-system-tests/installer` and, where practical, an isolated
 mode-specific smoke test. Publishing, live uninstall, and host-level mutation
 are never implicit test steps.
 
-## Optional Python SDK components
+## Python package index
 
-The SDK installer group includes `mn-blueprint-blocks` in binary and GitHub
-installs. GitHub source selection uses group membership and a validated SDK
-component path, without requiring a distribution-name prefix. Local discovery
-includes the same component. It remains in the runtime publishing inventory and
-shares the SDK version group. Release this selection change with a new immutable
-install-support snapshot; historical snapshots retain their original defaults.
-
-The Python package index includes independently built SDK component projects
-under `mn-python-sdk/packages/`. Local source installation resolves every SDK
-component and the runtime in one editable transaction, so
-no internal SDK dependency falls back to GAR. GitHub source installation uses
-the SDK installer group, and binary installation selects versioned wheels from
-the same inventory and preserves extras when using a bundled wheelhouse.
-
-RAG, models, MCP, collaboration, and Job response engines are not binary or
-GitHub installer defaults. Local development installs bind their distributions
-to sibling source checkouts, while blueprints and native response services
-still decide which capabilities to enable or prepare at runtime. A new release
+`package-index/python-packages.toml` lists the skill, agent and Membrane Python
+projects. It no longer lists the legacy `mn-python-sdk` packages; the SDK ships
+as the GAR generic package `mn-sdk`. A new release
 must publish the indexed packages and refresh its version pins and
 install-support snapshot together. Release preparation compares tracked package inputs with the previous release
 and automatically increments changed packages by one patch. Before writing
@@ -367,12 +352,9 @@ static versions are preserved. Frozen dependency pins are checked before builds,
 and built-wheel dependencies remain a separate gate before upload. Python builds
 use temporary archives of clean committed repositories, preserving shared build
 configuration and keeping backend-generated files out of source checkouts. An
-incompatible frozen set requires a new aggregate version and snapshot. The SDK
-and its component wheels share one version group because blueprint capability
-defaults derive from SDK identity. Skills, agents, and Membrane Python
+incompatible frozen set requires a new aggregate version and snapshot. Skills, agents, and Membrane Python
 projects advance independently. The CLI, API, and support Wasm releases share
-a version so each client can use its matching support component. Missing SDK index entries fail preparation;
-historical snapshots remain immutable. The aggregate release builds the indexed Python inventory and a
+a version so each client can use its matching support component. Historical snapshots remain immutable. The aggregate release builds the indexed Python inventory and a
 self-contained Web UI npm package from local sibling worktrees, publishes and
 verifies them in the single configured GAR project, and only then pushes the
 prepared source tags. GitHub release workflow outputs are not release inputs. MirrorNeuron-owned packages are installed from GAR; third-party dependencies continue to resolve directly from PyPI and npmjs. GAR's Python, npm, and Docker formats
@@ -528,10 +510,10 @@ remains `binary_default = false`. Co-worker dependencies opt in with
 Customer setup downloads and verifies the notarized artifact without a compiler,
 Xcode or gcloud. Existing immutable install-support snapshots remain unchanged.
 
-The developer-only `--use-experiemental-sdk` option selects the `mn-sdk` host and Python authoring interface for the complete runtime installation. It requires a runtime source installation and applies to local and GitHub modes.
+`install_dev.sh` always installs the `mn-sdk` host and Python authoring interface for a runtime source installation, in local and GitHub modes. It no longer installs `mn-python-sdk`; the folder remains in the workspace.
 Executable agent factories and host-backed WIT skills install into the selected SDK environment. GitHub mode pins the skills checkout by commit. Membrane-enabled installations include its gRPC client for document and review memory.
 
-The experimental Rust lifecycle verifies the native SDK credential and installation
+The Rust lifecycle verifies the native SDK credential and installation
 identity before Compose startup. Default native SDK, API and Web UI host ports
 may move when occupied by another installation; the lifecycle saves its choices
 and updates the native proxy's host destination while retaining its container port.

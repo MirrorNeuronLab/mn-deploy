@@ -7,6 +7,7 @@ usage() {
 Usage: scripts/publish.sh COMPONENT [OPTIONS]
 
   clients       CLI, API and support Wasm components
+  sdk           mn-sdk host binaries, worker CLI, wheel and agent catalog
   core          Core runtime image
   membrane      Membrane runtime image and native archives
   web-ui        Web UI npm package
@@ -23,7 +24,7 @@ scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 component=${1:-}
 case "$component" in
 "" | -h | --help) usage ;;
-clients | core | membrane | web-ui | python | otterdesk)
+clients | sdk | core | membrane | web-ui | python | otterdesk)
   shift
   exec bash "$scripts/publish/$component.sh" "$@"
   ;;

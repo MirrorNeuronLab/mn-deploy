@@ -105,7 +105,8 @@ def local_install(tmp_path):
         "MirrorNeuron/Dockerfile",
         "mn-cli/Cargo.toml",
         "mn-api/Cargo.toml",
-        "mn-python-sdk/packages/runtime/pyproject.toml",
+        "mn-sdk/rust/Cargo.toml",
+        "mn-sdk/python/pyproject.toml",
         "Membrane/Dockerfile",
         "Membrane/mn-context-engine/Cargo.toml",
     ):

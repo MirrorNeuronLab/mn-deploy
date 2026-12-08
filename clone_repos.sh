@@ -77,7 +77,7 @@ mkdir -p "${DEST_ROOT}"
 repos=(
   "git@github.com:MirrorNeuronLab/Membrane.git"
   "git@github.com:MirrorNeuronLab/MirrorNeuron.git"
-  "git@github.com:MirrorNeuronLab/mn-agents.git"
+  "git@github.com:MirrorNeuronLab/mn-motifs.git"
   "git@github.com:MirrorNeuronLab/mn-api.git"
   "git@github.com:MirrorNeuronLab/mn-cli.git"
   "git@github.com:MirrorNeuronLab/mn-deploy.git"

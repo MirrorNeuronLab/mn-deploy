@@ -48,8 +48,6 @@ def source_fingerprint(
     workspace: Path,
     relative: str,
     ref: str = "HEAD",
-    *,
-    include_nested: bool = False,
 ) -> str:
     """Hash tracked package inputs, excluding nested independently built projects.
 
@@ -108,9 +106,7 @@ def source_fingerprint(
     for row in ordered:
         metadata, name = row.split("\t", 1)
         mode, kind, oid = metadata.split()
-        if kind != "blob" or (
-            scope == "." and not include_nested and name.startswith("packages/")
-        ):
+        if kind != "blob" or (scope == "." and name.startswith("packages/")):
             continue
         if name.endswith("pyproject.toml"):
             content = (
@@ -126,12 +122,8 @@ def source_fingerprint(
     return "v2:" + digest.hexdigest()
 
 
-def source_matches(
-    workspace: Path, relative: str, expected: str, *, include_nested: bool = False
-) -> bool:
-    return expected == source_fingerprint(
-        workspace, relative, include_nested=include_nested
-    )
+def source_matches(workspace: Path, relative: str, expected: str) -> bool:
+    return expected == source_fingerprint(workspace, relative)
 
 
 def patch_version(version: str) -> str:
@@ -206,15 +198,9 @@ def compatible_versions(
                     # All platforms and extras must work in the same release set.
                     incoming[dependency].append((owner, requirement))
 
-    groups: dict[str, list[str]] = {}
-    for package in packages:
-        name = canonicalize_name(package["name"])
-        group = (
-            "mn-python-sdk"
-            if independent and Path(package["path"]).parts[0] == "mn-python-sdk"
-            else name
-        )
-        groups.setdefault(group, []).append(name)
+    groups = {
+        canonicalize_name(p["name"]): [canonicalize_name(p["name"])] for p in packages
+    }
 
     selected = dict(versions)
     errors = []
@@ -296,19 +282,6 @@ def synchronize(
     if not packages:
         raise SystemExit(f"No packages found in {index_file}")
 
-    indexed_paths = {str(package["path"]) for package in packages}
-    sdk_packages_root = workspace_root / "mn-python-sdk" / "packages"
-    missing = sorted(
-        str(pyproject.parent.relative_to(workspace_root))
-        for pyproject in sdk_packages_root.glob("*/pyproject.toml")
-        if str(pyproject.parent.relative_to(workspace_root)) not in indexed_paths
-    )
-    if missing:
-        raise SystemExit(
-            "SDK component projects are missing from the Python package index: "
-            + ", ".join(missing)
-        )
-
     previous_versions = [str(package.get("version") or "") for package in packages]
     blocks = list(PACKAGE_BLOCK.finditer(source))
     if len(blocks) != len(packages):
@@ -317,32 +290,6 @@ def synchronize(
     projects = load_projects(packages, workspace_root)
     versions: dict[str, str] = {}
     fingerprints: dict[str, str] = {}
-    sdk_entries = [p for p in packages if Path(p["path"]).parts[0] == "mn-python-sdk"]
-    sdk_version = None
-    sdk_hash = None
-    if independent and sdk_entries:
-        sdk_hash = source_fingerprint(
-            workspace_root, "mn-python-sdk", include_nested=True
-        )
-        previous_hashes = [p.get("source_hash") for p in sdk_entries]
-        if not all(previous_hashes) and baseline:
-            previous_hashes = [
-                source_fingerprint(
-                    workspace_root, "mn-python-sdk", baseline, include_nested=True
-                )
-            ]
-        previous = max(
-            (str(p["version"]) for p in sdk_entries), key=numeric_version_key
-        )
-        sdk_changed = any(
-            not h
-            or not source_matches(
-                workspace_root, "mn-python-sdk", h, include_nested=True
-            )
-            for h in previous_hashes
-        )
-        sdk_version = patch_version(previous) if sdk_changed else previous
-
     for package in packages:
         name = canonicalize_name(package["name"])
         pyproject = workspace_root / str(package["path"]) / "pyproject.toml"
@@ -375,13 +322,6 @@ def synchronize(
                 )
             else:
                 version = patch_version(previous) if changed else previous
-            if Path(package["path"]).parts[0] == "mn-python-sdk":
-                # Runtime catalog defaults derive component pins from SDK identity.
-                version = max(
-                    (str(project.get("version") or sdk_version), sdk_version),
-                    key=numeric_version_key,
-                )
-                fingerprint = sdk_hash
             fingerprints[name] = fingerprint
         versions[name] = version
 
@@ -453,8 +393,7 @@ def verify_sources(
         expected = package.get("source_hash")
         if not expected:
             continue  # Historical release indexes predate source fingerprints.
-        sdk = Path(package["path"]).parts[0] == "mn-python-sdk"
-        scope = "mn-python-sdk" if sdk else package["path"]
+        scope = package["path"]
         repo = workspace_root / Path(scope).parts[0]
         if not worktree and git(repo, "status", "--porcelain"):
             raise SystemExit(
@@ -464,7 +403,6 @@ def verify_sources(
             workspace_root,
             scope,
             "WORKTREE" if worktree else "HEAD",
-            include_nested=sdk,
         ):
             raise SystemExit(
                 f"Source changed after version preparation: {package['name']}; prepare a new release."

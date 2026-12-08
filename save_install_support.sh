@@ -54,8 +54,7 @@ validate_support_files() {
     echo "Python package index was not found: $package_index" >&2
     exit 1
   fi
-  if ! grep -q 'name = "mirrorneuron-python-sdk"' "$package_index" ||
-    ! grep -q 'installer_groups = \["sdk"\]' "$package_index"; then
+  if ! grep -q '^\[\[packages\]\]' "$package_index"; then
     echo "Python package index does not look like the MirrorNeuron installer index: $package_index" >&2
     exit 1
   fi
