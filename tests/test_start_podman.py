@@ -110,6 +110,7 @@ def invoke(
     bootstrap=False,
     package=False,
     stdin=subprocess.DEVNULL,
+    extra_env=None,
 ):
     folder = tmp_path / "bin"
     folder.mkdir()
@@ -207,7 +208,7 @@ def invoke(
         cmd = ["/bin/bash", str(script), *args]
     result = subprocess.run(
         cmd,
-        env=env,
+        env={**env, **(extra_env or {})},
         stdin=stdin,
         text=True,
         capture_output=True,
@@ -495,6 +496,19 @@ def test_reset_preserves_data_when_podman_is_unusable(tmp_path, options, error):
     marker.write_text("keep this")
     answer = tmp_path / "answer"
     answer.write_text("YES\n")
+    # Stand in for the sibling checkouts, which CI does not have.
+    workspace = tmp_path / "workspace"
+    for name in (
+        "mn-sdk/rust/Cargo.toml",
+        "mn-cli/Cargo.toml",
+        "mn-api/Cargo.toml",
+        "mn-client-support/Cargo.toml",
+        "Membrane/Dockerfile",
+        "Membrane/mn-context-engine/Cargo.toml",
+    ):
+        path = workspace / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
     with answer.open() as stdin:
         result, calls = invoke(
             tmp_path,
@@ -504,6 +518,10 @@ def test_reset_preserves_data_when_podman_is_unusable(tmp_path, options, error):
             "--build-membrane",
             script=SCRIPT.with_name("install_dev.sh"),
             stdin=stdin,
+            extra_env={
+                "MN_CLIENT_SOURCE_ROOT": str(workspace),
+                "MN_MEMBRANE_DIR": str(workspace / "Membrane"),
+            },
             **options,
         )
     assert result.returncode != 0
