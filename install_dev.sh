@@ -331,8 +331,13 @@ function mn_selected_membrane_source_mode() {
 
 function mn_prepare_membrane_image() {
   if [ "$MN_BUILD_MEMBRANE" != "Y" ]; then
-    pull_context_engine_image
-    return
+    if ! pull_context_engine_image; then
+      if [ "$MN_INSTALL_MODE" = local ]; then
+        printf 'Next: rerun with --build-membrane to build the image from your Membrane checkout.\n' >&3
+      fi
+      return 1
+    fi
+    return 0
   fi
   [ "$MN_MEMBRANE_BUILD_PREPARED" != "Y" ] || return 0
   # Recheck before Podman is invoked; no fallback to an older image on failure.
