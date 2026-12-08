@@ -344,6 +344,9 @@ services:
       MN_NETWORK_JOIN_TOKEN: ${MN_NETWORK_JOIN_TOKEN:-}
       MN_NETWORK_ADVERTISE_HOST: ${MN_NETWORK_ADVERTISE_HOST:-}
       MN_GRPC_ADVERTISE_PORT: ${MN_GRPC_ADVERTISE_PORT:-${MN_GRPC_PORT:-55051}}
+      # Workers share the runtime network, so they use Core's service name and
+      # fixed container port, whatever ports the host publishes.
+      MN_RUNTIME_MODEL_CONTROL_TARGET: ${MN_RUNTIME_MODEL_CONTROL_TARGET:-mirror-neuron-core:50051}
       MN_MODEL_SERVICE_NODE_NAME: ${MN_MODEL_SERVICE_NODE_NAME:-}
       MN_NATIVE_SDK_GRPC_TARGET: ${MN_NATIVE_SDK_GRPC_TARGET:-mn-native-sdk-grpc:55052}
       MN_NETWORK_REDIS_HOST: ${MN_NETWORK_REDIS_HOST:-}
