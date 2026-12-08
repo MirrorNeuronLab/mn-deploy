@@ -756,6 +756,14 @@ invocation using the Podman build cache. Subsequent runtime/blueprint startup
 does not build images. Missing source and `--build-membrane --no-context-engine`
 fail before installation; a failed build stops installation. No image is published.
 
+Source installs keep Cargo output under `$MN_HOME/cache` (clients, SDK and Linux
+worker CLI) and use the Podman layer cache for images, so a reinstall compiles
+only what changed. Local source changes are always compiled, with or without
+flags; local mode also runs the Web UI build when npm is available.
+`./install_dev.sh --rebuild` discards those Cargo caches and
+builds images with `--no-cache`. A caller's `CARGO_TARGET_DIR` is never removed.
+`--reset` and uninstalling remove `$MN_HOME`, including the Cargo caches.
+
 ## Delete GAR package versions
 
 ```bash

@@ -6,6 +6,7 @@ source "$dev_dir/install.sh"
 if [ "$MN_INSTALL_MODE_EXPLICIT" = N ]; then MN_INSTALL_MODE=local; fi
 MN_BUILD_MEMBRANE=N
 MN_MEMBRANE_BUILD_PREPARED=N
+MN_REBUILD=N
 
 function print_unified_usage() {
   cat >&3 <<EOF
@@ -17,6 +18,7 @@ Usage: ./install_dev.sh [--mode local|github] [options]
   --mode github      Clone and build from GitHub. Use --version TAG to pin a release.
   --no-runtime       Build only the Wasm CLI, API and client support.
   --build-membrane   Build the local Membrane checkout with its runtime.
+  --rebuild          Discard earlier build output and compile everything again.
   --interactive      Choose components and startup interactively.
   --no-start         Prepare services without starting them.
   --help-all         Show the full options for the selected source.
@@ -81,6 +83,12 @@ function mn_configure_install_mode() {
         return 1
       fi
       if [ "$MN_INSTALL_MODE" = local ]; then MN_BUILD_MEMBRANE=Y; fi
+    elif [ "$arg" = --rebuild ]; then
+      if [ "$MN_INSTALL_START_PODMAN" = Y ] || [ "$MN_INSTALL_DETECT_ONLY" = Y ]; then
+        print_error "--rebuild requires an installation."
+        return 1
+      fi
+      MN_REBUILD=Y
     else
       remaining+=("$arg")
     fi
@@ -103,21 +111,27 @@ function mn_configure_install_mode() {
 function mn_install_sdk() (
   local checkout=$1 motifs_root=$2 skills_root=$3 context=$4 manifest
   manifest="$(mn_sdk_manifest "$checkout")" || return 1
+  # Cargo output is kept between installs. Cargo rebuilds only what changed.
+  local cache="${INSTALL_DIR:-${MN_HOME:-$HOME/.mn}}/cache"
+  if [ "$MN_REBUILD" = Y ]; then
+    mn_remove_path_or_exit "$cache/rust-sdk" "SDK build cache"
+    mn_remove_path_or_exit "$cache/rust-worker" "worker CLI build cache"
+  fi
   sdk_target="$(mktemp -d "${TMPDIR:-/tmp}/mn-sdk-build.XXXXXXXX")" || return 1
   trap 'rm -rf -- "$sdk_target"' EXIT
   set -e
-  cargo build --locked --release --manifest-path "$manifest" --target-dir "$sdk_target" \
+  cargo build --locked --release --manifest-path "$manifest" --target-dir "$cache/rust-sdk" \
     -p mn-sdk-cli -p mn-sdk-runtime --bins || exit 1
   local name
   for name in mn-sdk mn-runtime mn-native-sdk-grpc; do
-    install -m 755 "$sdk_target/release/$name" "$VENV_DIR/bin/$name" || exit 1
+    install -m 755 "$cache/rust-sdk/release/$name" "$VENV_DIR/bin/$name" || exit 1
   done
   "$VENV_DIR/bin/python" -m pip wheel --no-deps --wheel-dir "$sdk_target/wheels" "$checkout/python" || exit 1
   local -a sdk_wheels=("$sdk_target/wheels"/mn_sdk-*.whl)
   [ "${#sdk_wheels[@]}" -eq 1 ] && [ -f "${sdk_wheels[0]}" ] || exit 1
   mn_install_sdk_environment "${sdk_wheels[0]}" "$motifs_root" "$skills_root" "$context" "$checkout/python/local_connections" || exit 1
   # Sandbox and container workers need a Linux CLI on Core's Debian baseline.
-  "$VENV_DIR/bin/python" -m mn_sdk.integrations.worker_cli "$checkout"
+  "$VENV_DIR/bin/python" -m mn_sdk.integrations.worker_cli "$checkout" "$cache/rust-worker"
 )
 
 function mn_github_sdk_skills_root() (
@@ -224,6 +238,7 @@ function mn_report_podman_failure() {
 # The SSH session owns the file so a disconnected installer also releases it.
 function mn_build_runtime_image() (
   local machine="" memory reply guest
+  if [ "${MN_REBUILD:-N}" = Y ]; then set -- --no-cache "$@"; fi
   if [ "$(uname -s)" = Darwin ] && [ -z "${CONTAINER_HOST:-}" ]; then
     machine="$(podman system connection list --format '{{.Default}} {{.IsMachine}} {{.Name}} {{.URI}}' 2>/dev/null |
       awk -v selected="${CONTAINER_CONNECTION:-}" '
@@ -444,6 +459,13 @@ function mn_stage_client_commands() {
     done
   fi
   target_dir="${CARGO_TARGET_DIR:-$INSTALL_DIR/cache/rust-client}"
+  if [ "$MN_REBUILD" = Y ]; then
+    if [ -n "${CARGO_TARGET_DIR:-}" ]; then
+      print_warning "--rebuild keeps your CARGO_TARGET_DIR. Remove it yourself to recompile the clients."
+    else
+      mn_remove_path_or_exit "$target_dir" "client build cache"
+    fi
+  fi
   for command in "$@"; do
     case "$command" in mn) repo=mn-cli ;; mn-web-ui-server | mn-api) repo=mn-api ;; *) repo=mn-client-support ;; esac
     if [ "$command" = mn-api ] && [ -z "${CC_wasm32_wasip2:-}${WASI_SDK_PATH:-}" ] &&
@@ -460,6 +482,24 @@ function mn_stage_client_commands() {
     fi
   done
 }
+
+# The installer serves the checkout's dist/, so build it from the current source.
+function mn_build_local_web_ui() (
+  local source=$1
+  [ "${INSTALL_WEB_UI:-N}" = Y ] && [ -z "${MN_WEB_UI_DIST_DIR:-}" ] && [ -f "$source/package.json" ] || return 0
+  if ! command -v npm >/dev/null; then
+    print_warning "npm was not found, so local Web UI changes are not compiled. Install Node.js and rerun."
+    return 0
+  fi
+  cd "$source" || return 1
+  print_step "Building the Web UI from local source"
+  # npm records the installed tree in node_modules/.package-lock.json.
+  if [ "${MN_REBUILD:-N}" = Y ] || [ ! -f node_modules/.package-lock.json ] ||
+    [ package-lock.json -nt node_modules/.package-lock.json ]; then
+    mn_run_logged "Web UI dependency install" npm ci || return 1
+  fi
+  mn_run_logged "Web UI build" npm run build
+)
 
 run_install_github() {
   # Never let git/pip block the installer by asking for GitHub credentials.
@@ -2570,6 +2610,7 @@ EOF
   local skills_root=""
   if [ "$INSTALL_SKILLS" = Y ]; then skills_root="${MN_SKILLS_ROOT:-$SKILLS_DIR}"; fi
   mn_install_sdk "$WORKSPACE_DIR/mn-sdk" "$(ensure_motifs_root)" "$skills_root" "$INSTALL_CONTEXT_ENGINE"
+  mn_build_local_web_ui "$WEB_UI_DIR" || return 1
   mn_install_web_package "${MN_WEB_UI_DIST_DIR:-}" "$WEB_UI_DIR" "$INSTALL_DIR/webui"
   mn_configure_installed_runtime || return 1
   write_local_install_metadata || return 1

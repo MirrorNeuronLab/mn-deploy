@@ -392,6 +392,14 @@ Missing source and `--build-membrane --no-context-engine` fail before installati
 a failed build stops installation without selecting an older image. No image is
 published and no memory migration is performed.
 
+Source installs keep Cargo output under `$MN_HOME/cache` (clients, SDK and Linux
+worker CLI) and use the Podman layer cache for images, so a reinstall compiles
+only what changed. Local source changes are always compiled, with or without
+flags; local mode also runs the Web UI build when npm is available.
+`./install_dev.sh --rebuild` discards those Cargo caches and
+builds images with `--no-cache`. A caller's `CARGO_TARGET_DIR` is never removed.
+`--reset` and uninstalling remove `$MN_HOME`, including the Cargo caches.
+
 ## Explicit GAR cleanup
 
 `CLEARN_GAR.sh -v MAJOR.MINOR.PATCH` deletes stored versions strictly below the
