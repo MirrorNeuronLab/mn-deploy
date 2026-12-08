@@ -56,6 +56,29 @@ def test_action_passes_options_to_its_own_handler(script, action, option, tmp_pa
     assert option in result.stdout
 
 
+def test_membrane_podman_publisher_defaults_to_a_dry_run(tmp_path):
+    result = run(tmp_path, SCRIPTS / "publish-membrane.sh")
+    assert result.returncode == 0, result.stderr
+    assert "membrane-context-engine" in result.stdout
+    assert "Dry run only" in result.stdout
+    assert not list(tmp_path.iterdir())
+
+
+def test_membrane_cross_build_matches_the_engine_image():
+    source = SCRIPTS.parents[1] / "Membrane/Dockerfile"
+    if not source.is_file():
+        pytest.skip("requires the Membrane checkout")
+    original = source.read_text()
+    cross = (SCRIPTS / "release/membrane.Containerfile").read_text()
+    stage = "# The engine is one static-TLS"
+    assert cross[cross.index(stage) :] == original[original.index(stage) :]
+    rust = next(line for line in original.splitlines() if "/rust:" in line)
+    assert rust.split()[1] in cross
+    for line in original.splitlines():
+        if line.startswith("COPY mn-context-engine/"):
+            assert line in cross
+
+
 def test_registry_setup_example_reaches_python_publisher(tmp_path):
     old_path = SCRIPTS / "publish_python_packages_to_google_artifact_registry.sh"
     setup = (SCRIPTS.parent / "setup_google_artifact_registry.sh").read_text()

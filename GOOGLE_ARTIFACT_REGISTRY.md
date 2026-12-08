@@ -220,6 +220,17 @@ This publisher uses normal `gcloud auth login` credentials. The Python
 publisher also needs Application Default Credentials because Twine uses the
 Google Artifact Registry keyring backend.
 
+To publish only the runtime image with Podman instead of Docker:
+
+```bash
+gcloud auth login
+./scripts/publish-membrane.sh --apply
+```
+
+It publishes the installer's pinned version for `linux/amd64` and `linux/arm64`,
+refuses to replace a published version without `--force`, and checks anonymous
+download afterwards. `install_dev.sh` without `--build-membrane` pulls that image.
+
 ## Public Core Docker Image
 
 The Core runtime image is published locally from the exact requested Core Git
