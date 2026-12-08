@@ -12,6 +12,7 @@ REPO_ROOT="$(cd "$DIR/.." && pwd)"
 MN_HOME_DIR="${MN_HOME:-\$HOME/.mn}"
 MN_SKILLS_ROOT_DIR="${MN_SKILLS_ROOT:-$REPO_ROOT/mn-skills}"
 MN_BLUEPRINT_LOCAL_DIR="${MN_BLUEPRINT_LOCAL:-$REPO_ROOT/otterdesk-blueprints}"
+MN_MOTIFS_ROOT_DIR="${MN_MOTIFS_ROOT:-$REPO_ROOT/mn-motifs}"
 MN_ENV_VALUE="${MN_ENV:-dev}"
 MN_BLUEPRINT_SOURCE_VALUE="${MN_BLUEPRINT_SOURCE:-local}"
 MN_USE_LOCAL_SKILLS_VALUE="${MN_USE_LOCAL_SKILLS:-1}"
@@ -100,10 +101,20 @@ fi
 echo "=> Updating Python package tools..."
 "$VENV_DIR/bin/pip" install --upgrade pip
 
-echo "=> Installing the SDK from local folders..."
-"$VENV_DIR/bin/pip" install -e ../mn-python-sdk/packages/common \
-  -e ../mn-python-sdk/packages/contracts -e ../mn-python-sdk/packages/web-ui \
-  -e ../mn-python-sdk
+echo "=> Building the local mn-sdk Rust commands..."
+SDK_DIR="$REPO_ROOT/mn-sdk"
+SDK_TARGET="$VENV_DIR/mn-sdk-build"
+CARGO_BIN=$(command -v cargo || printf '%s' "${CARGO_HOME:-$HOME/.cargo}/bin/cargo")
+"$CARGO_BIN" build --locked --release --manifest-path "$SDK_DIR/rust/Cargo.toml" \
+  --target-dir "$SDK_TARGET" -p mn-sdk-cli -p mn-sdk-runtime --bins
+mkdir -p "$VENV_DIR/bin"
+# The Python bindings find these commands next to the interpreter.
+for command in mn-sdk mn-runtime mn-native-sdk-grpc; do
+  install -m 755 "$SDK_TARGET/release/$command" "$VENV_DIR/bin/$command"
+done
+
+echo "=> Installing the mn-sdk Python bindings..."
+"$VENV_DIR/bin/pip" install -e "$SDK_DIR/python[source-providers,context]"
 
 echo "=> Building the local Rust clients as Wasm in $BIN_DIR..."
 install_dev_clients() (
@@ -167,6 +178,7 @@ export MN_BLUEPRINT_SOURCE="$MN_BLUEPRINT_SOURCE_VALUE"
 export MN_BLUEPRINT_LOCAL="$MN_BLUEPRINT_LOCAL_DIR"
 export MN_USE_LOCAL_SKILLS="$MN_USE_LOCAL_SKILLS_VALUE"
 export MN_SKILLS_ROOT="$MN_SKILLS_ROOT_DIR"
+export MN_MOTIFS_ROOT="$MN_MOTIFS_ROOT_DIR"
 EOF
 )"
 

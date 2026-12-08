@@ -12,9 +12,9 @@ if [ -f "$MN_INSTALL_HOME/install_metadata.json" ] && grep -Eq '"install_role"[[
   printf 'error: No runtime is installed in client mode. Connect with mn node add.\n' >&2
   exit 1
 fi
-if [ -x "$MN_INSTALL_HOME/venv/bin/python" ]; then
+if [ -x "$MN_INSTALL_HOME/venv/bin/mn-runtime" ]; then
   if [ "$#" -eq 0 ]; then set -- status; fi
-  exec "$MN_INSTALL_HOME/venv/bin/python" -m mn_runtime.lifecycle "$@"
+  exec "$MN_INSTALL_HOME/venv/bin/mn-runtime" "$@"
 fi
 printf 'error: No runtime installation found at %s. Use install.sh or set MN_HOME.\n' "$MN_INSTALL_HOME" >&2
 exit 1

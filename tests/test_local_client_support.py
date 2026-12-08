@@ -16,6 +16,7 @@ def test_development_setup_uses_local_wasm_without_replacing_the_runtime_profile
     deploy = root / "mn-deploy"
     deploy.mkdir(parents=True)
     (root / "MirrorNeuron").mkdir()
+    (root / "mn-sdk/rust").mkdir(parents=True)
     shutil.copy2(INSTALLER.with_name("setup.sh"), deploy / "setup.sh")
     home = tmp_path / "account"
     profile = home / ".mn/client.json"
@@ -28,8 +29,15 @@ def test_development_setup_uses_local_wasm_without_replacing_the_runtime_profile
     programs = {
         tools / "mix": 'test "$PWD" = "$EXPECTED_ROOT/MirrorNeuron"',
         pip: "exit 0",
-        tools
-        / "cargo": '''case " $* " in *" --bin mn-web-ui-server "*) ;; *) exit 20 ;; esac
+        tools / "cargo": '''case " $* " in
+*" -p mn-sdk-cli -p mn-sdk-runtime "*)
+  while [ "$1" != --target-dir ]; do shift; done
+  mkdir -p "$2/release"
+  for name in mn-sdk mn-runtime mn-native-sdk-grpc; do : > "$2/release/$name"; done
+  exit 0 ;;
+*" --bin mn-web-ui-server "*) ;;
+*) exit 20 ;;
+esac
 while [ "$1" != --target-dir ]; do shift; done
 mkdir -p "$2/release"
 printf '#!/bin/sh\\nexit 0\\n' > "$2/release/mn-web-ui-server"
@@ -73,6 +81,8 @@ done""",
                 profile.parent
             )
     assert profile.read_text() == "existing connection"
+    for name in ("mn-sdk", "mn-runtime", "mn-native-sdk-grpc"):
+        assert (pip.parent / name).is_file()
     shell_rc = next(home.glob(".bash*"))
     selected = subprocess.check_output(
         ["bash", "-c", '. "$1"; command -v mn', "bash", str(shell_rc)],
