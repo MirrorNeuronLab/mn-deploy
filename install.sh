@@ -3390,7 +3390,6 @@ EOF
     exit 1
   }
 
-
   function validate_selections() {
 
     if [ "$INSTALL_WEB_UI" = "Y" ] && [ "$INSTALL_API" != "Y" ]; then
@@ -3463,7 +3462,6 @@ PY_METADATA
   function install_core_from_release() {
     install_core_from_gar
   }
-
 
   function compose_profiles() {
     local profiles=()
