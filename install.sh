@@ -91,7 +91,7 @@ MN_RUNTIME_ONLY="N"
 MN_INSTALL_ROLE="full"
 # The installer release has its own tag. It selects the versioned support
 # snapshot while the component pins above select each published artifact.
-MN_DEFAULT_INSTALL_VERSION="${MN_DEFAULT_INSTALL_VERSION:-v1.4.0}"
+MN_DEFAULT_INSTALL_VERSION="${MN_DEFAULT_INSTALL_VERSION:-v2.0.0}"
 # Support snapshots can advance independently when repairing component packages.
 MN_DEFAULT_INSTALL_SUPPORT_VERSION="${MN_DEFAULT_INSTALL_SUPPORT_VERSION:-v2.0.0}"
 MN_INSTALL_VERSION="${MN_INSTALL_VERSION:-}"
