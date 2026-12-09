@@ -2004,7 +2004,7 @@ for pattern in ("pids/*.pid", "runs/*/event_relay.json", "runs/*/pre_launch_proc
         except (OSError, ValueError, TypeError):
             continue
 
-modules = ("mn_sdk.blueprint_support.event_relay", "mn_sdk_rag.shared_service",
+modules = ("mn_sdk.blueprint_support.event_relay", "mn_sdk.rag.shared_service", "mn_sdk_rag.shared_service",
            "mn_runtime.host.watchdog", "mn_runtime.host.model_sync_monitor",
            "mn_runtime.host.storage_sync_monitor", "mn_runtime.native_service",
            # Same-home cleanup must also recognize pre-split installed services.

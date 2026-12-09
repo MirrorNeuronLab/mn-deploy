@@ -129,7 +129,7 @@ function mn_install_sdk() (
   "$VENV_DIR/bin/python" -m pip wheel --no-deps --wheel-dir "$sdk_target/wheels" "$checkout/python" || exit 1
   local -a sdk_wheels=("$sdk_target/wheels"/mn_sdk-*.whl)
   [ "${#sdk_wheels[@]}" -eq 1 ] && [ -f "${sdk_wheels[0]}" ] || exit 1
-  mn_install_sdk_environment "${sdk_wheels[0]}" "$motifs_root" "$skills_root" "$context" "$checkout/python/local_connections" || exit 1
+  mn_install_sdk_environment "${sdk_wheels[0]}" "$motifs_root" "$skills_root" "$context" "$checkout/python/wit/local_connections" || exit 1
   # Sandbox and container workers need a Linux CLI on Core's Debian baseline.
   "$VENV_DIR/bin/python" -m mn_sdk.integrations.worker_cli "$checkout" "$cache/rust-worker"
 )
