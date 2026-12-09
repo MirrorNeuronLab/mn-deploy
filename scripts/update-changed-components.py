@@ -91,10 +91,21 @@ def first_or_changed(repo, tag, recorded):
     Returns (changed, tree, first). With no recorded tree and no tag for the
     current pin, the pin itself is the first release of the artifact.
     """
-    if not recorded and subprocess.run(
-        ["git", "-C", repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{tree}}"],
-        stdout=subprocess.DEVNULL,
-    ).returncode:
+    if (
+        not recorded
+        and subprocess.run(
+            [
+                "git",
+                "-C",
+                repo,
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                f"refs/tags/{tag}^{{tree}}",
+            ],
+            stdout=subprocess.DEVNULL,
+        ).returncode
+    ):
         return True, git(repo, "rev-parse", "HEAD^{tree}"), True
     changed, tree = component_changed(repo, tag, recorded)
     return changed, tree, False
@@ -186,9 +197,12 @@ def plan(workspace, only):
         # and the native binaries (generic mn-sdk) move together on a bump.
         sdk_repos.add("mn-sdk")
         tag = default(source, "MN_DEFAULT_SDK_VERSION")
-        declared = "v" + tomllib.loads(
-            (workspace / "mn-sdk/python/pyproject.toml").read_text()
-        )["project"]["version"]
+        declared = (
+            "v"
+            + tomllib.loads((workspace / "mn-sdk/python/pyproject.toml").read_text())[
+                "project"
+            ]["version"]
+        )
         if declared != tag:
             if "python" not in only:
                 raise RuntimeError(
@@ -793,7 +807,10 @@ def publish_component(args, workspace, component, directory):
             ]
             if kind != "sdk":
                 # Build exactly the commit that was planned, never a same-named aggregate tag.
-                command += ["--ref", git(workspace / component["repo"], "rev-parse", "HEAD")]
+                command += [
+                    "--ref",
+                    git(workspace / component["repo"], "rev-parse", "HEAD"),
+                ]
             run(*command, env=env)
             return
         target = Path(staging) / "source"
@@ -1306,8 +1323,24 @@ def main():
     parser.add_argument(
         "--only",
         nargs="+",
-        choices=["python", "clients", "web-ui", "core", "membrane", *VERSIONED_GENERIC, "sdk"],
-        default=["python", "clients", "web-ui", "core", "membrane", *VERSIONED_GENERIC, "sdk"],
+        choices=[
+            "python",
+            "clients",
+            "web-ui",
+            "core",
+            "membrane",
+            *VERSIONED_GENERIC,
+            "sdk",
+        ],
+        default=[
+            "python",
+            "clients",
+            "web-ui",
+            "core",
+            "membrane",
+            *VERSIONED_GENERIC,
+            "sdk",
+        ],
         help="Limit changed component types.",
     )
     parser.add_argument("--workspace-root", type=Path, default=SCRIPTS.parent.parent)
