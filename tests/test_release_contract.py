@@ -17,16 +17,16 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
 def module(filename):
-    spec = importlib.util.spec_from_file_location(filename, SCRIPTS / filename)
+    spec = importlib.util.spec_from_file_location(filename, SCRIPTS / "lib" / filename)
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result
 
 
-indexer = module("prepare-python-package-index.py")
+indexer = module("python-package-index.py")
 contract = module("release-contract.py")
-validator = module("validate-python-release.py")
-stager = module("stage-python-release-sources.py")
+validator = module("validate-python-dists.py")
+stager = module("stage-python-sources.py")
 
 
 def test_tagged_wasm_publish_retains_original_build_after_upload_failure(tmp_path):
@@ -60,7 +60,7 @@ printf '%s %s\n' "$2" "$MN_CLIENT_RELEASE_VERSION" > "$3/wasm32-wasip2/release/$
         "MN_GCLOUD_BIN": "false",
     }
     publish = [
-        SCRIPTS / "publish.sh",
+        SCRIPTS / "publish/publish-component.sh",
         "clients",
         "--from-tag",
         "--version",
@@ -89,8 +89,8 @@ def test_release_preparation_reads_package_index_with_bash_32(tmp_path):
     functions = tmp_path / "release-functions.sh"
     functions.write_text(source)
 
-    (tmp_path / "scripts").mkdir()
-    shutil.copy2(SCRIPTS / "release-contract.py", tmp_path / "scripts")
+    (tmp_path / "scripts/lib").mkdir(parents=True)
+    shutil.copy2(SCRIPTS / "lib/release-contract.py", tmp_path / "scripts/lib")
     compose = tmp_path / "docker-compose.yml"
     compose.write_text("services:\n  core: {}\n")
 
@@ -122,7 +122,7 @@ TAG=v1.3.55
 MN_RELEASE_BASELINE=v1.3.54
 REPOSITORIES=(mn-api no-packages)
 python3() {
-  if [[ "$1" == */scripts/prepare-python-package-index.py ]]; then
+  if [[ "$1" == */scripts/lib/python-package-index.py ]]; then
     return 0
   fi
   "$TEST_PYTHON" "$@"
@@ -196,7 +196,7 @@ def test_core_publisher_only_adds_qemu_build_flags_for_emulation(tmp_path, platf
     plan = subprocess.check_output(
         [
             "bash",
-            str(SCRIPTS / "publish.sh"),
+            str(SCRIPTS / "publish/publish-component.sh"),
             "core",
             "--core-dir",
             str(core),
@@ -236,13 +236,16 @@ def test_release_preview_uses_available_planning_python_without_writes(
     workspace = tmp_path / "release workspace"
     deploy = workspace / "mn-deploy"
     scripts = deploy / "scripts"
-    scripts.mkdir(parents=True)
-    for name in ("release.sh", "prepare-python-package-index.py"):
-        shutil.copy2(SCRIPTS / name, scripts / name)
-    (scripts / "release-contract.py").write_text(
+    (scripts / "lib").mkdir(parents=True)
+    shutil.copy2(SCRIPTS / "release.sh", scripts / "release.sh")
+    shutil.copy2(
+        SCRIPTS / "lib/python-package-index.py",
+        scripts / "lib/python-package-index.py",
+    )
+    (scripts / "lib/release-contract.py").write_text(
         "import sys\nassert sys.argv[1] == 'next-version'\nprint('1.4.0')\n"
     )
-    (scripts / "publish_computer_use_to_google_artifact_registry.py").write_text(
+    (scripts / "lib/publish-computer-use-app.py").write_text(
         "import sys\nassert len(sys.argv) == 1, 'preview must not apply changes'\n"
     )
     (deploy / "install.sh").write_text(
@@ -622,7 +625,7 @@ def test_incompatible_frozen_index_has_a_distinct_failure_status(tmp_path):
     result = subprocess.run(
         [
             sys.executable,
-            str(SCRIPTS / "prepare-python-package-index.py"),
+            str(SCRIPTS / "lib/python-package-index.py"),
             str(index),
             str(tmp_path),
             "unused",
@@ -649,7 +652,7 @@ def test_publisher_rejects_frozen_conflict_before_builds_or_artifact_cleanup(tmp
     gcloud = tmp_path / "gcloud"
     gcloud.write_text("#!/bin/sh\nexit 99\n")
     gcloud.chmod(0o755)
-    publisher = SCRIPTS / "publish.sh"
+    publisher = SCRIPTS / "publish/publish-component.sh"
     result = subprocess.run(
         [
             "bash",

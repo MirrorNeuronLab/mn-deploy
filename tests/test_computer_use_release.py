@@ -11,7 +11,7 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 spec = importlib.util.spec_from_file_location(
     "computer_use_publisher",
-    SCRIPTS / "publish_computer_use_to_google_artifact_registry.py",
+    SCRIPTS / "lib/publish-computer-use-app.py",
 )
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
@@ -21,7 +21,7 @@ def test_plan_has_no_gcloud_or_apple_side_effects(tmp_path):
     result = subprocess.run(
         [
             sys.executable,
-            str(SCRIPTS / "publish_computer_use_to_google_artifact_registry.py"),
+            str(SCRIPTS / "lib/publish-computer-use-app.py"),
             "--output-dir",
             str(tmp_path / "missing"),
         ],
@@ -108,7 +108,7 @@ def test_release_orders_native_artifact_before_skill_wheel():
     assert source.index('CURRENT_PHASE="computer-use"') < source.index(
         'CURRENT_PHASE="python"'
     )
-    changed = (SCRIPTS / "update-changed-components.py").read_text()
+    changed = (SCRIPTS / "lib/release-changed-components.py").read_text()
     assert changed.index("if native_app:\n        run(") < changed.index(
         "    publish_python(args, planned, directory)"
     )

@@ -149,5 +149,5 @@ before the binary defaults can be consumed from the public package registry.
 `bash scripts/release.sh check-runtime --two-runtimes` runs all required local
 checks, clean wheel builds and the provisioned acceptance test. `release.sh all`
 requires it before publishing, including resumed releases. Review-time source
-checks use `prepare-python-package-index.py --verify-worktree`; publishing still
+checks use `python-package-index.py --verify-worktree`; publishing still
 requires clean committed source matching the index and immutable release tags.

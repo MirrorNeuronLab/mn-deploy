@@ -5,10 +5,10 @@
 # runtime resolves a skill component by the digest in that manifest.
 set -euo pipefail
 scripts=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=../release/commands.sh
-source "$scripts/release/commands.sh"
-# shellcheck source=../release/generic.sh
-source "$scripts/release/generic.sh"
+# shellcheck source=../release/common.sh
+source "$scripts/release/common.sh"
+# shellcheck source=../release/generic-packages.sh
+source "$scripts/release/generic-packages.sh"
 version=""
 project=${MN_GAR_PROJECT:-mirrorneuron-public-packages}
 location=${MN_GAR_LOCATION:-us-central1}
@@ -18,7 +18,7 @@ output=""
 ref=""
 apply=false
 usage() {
-  echo "Usage: scripts/publish.sh skills-wasm --version vX.Y.Z [--project P] [--location L] [--repository R] [--ref GIT_REF] [--artifacts DIR | --output DIR] [--apply]"
+  echo "Usage: scripts/publish/publish-component.sh skills-wasm --version vX.Y.Z [--project P] [--location L] [--repository R] [--ref GIT_REF] [--artifacts DIR | --output DIR] [--apply]"
   echo "Builds mn-skills/scripts/build_wit_skills.py from the sibling checkout at tag vX.Y.Z"
   echo "(or a clean HEAD when that tag does not exist) unless --artifacts names a built dist/wit."
   echo "--output DIR builds and stages the release into DIR without uploading."
@@ -56,7 +56,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 version="v${version#v}"
-"$scripts/artifacts.sh" tag "$version" >/dev/null
+"$scripts/release/client-artifacts.sh" tag "$version" >/dev/null
 printf '%s\n' "$location/$project/$repository/mn-skills-wasm@$version/components.json"
 [ "$apply" = true ] || [ -n "$output" ] || exit 0
 

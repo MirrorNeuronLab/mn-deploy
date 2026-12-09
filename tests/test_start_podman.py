@@ -10,7 +10,7 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "install.sh"
 UNINSTALL = SCRIPT.with_name("uninstall.sh")
-PREPARE = SCRIPT.parent / "scripts/preapare_dev.sh"
+PREPARE = SCRIPT.parent / "scripts/dev/prepare-dev-toolchain.sh"
 START_COMMANDS = [
     pytest.param(SCRIPT, "--start-podman", id="install"),
     pytest.param(UNINSTALL, "--yes", id="uninstall"),

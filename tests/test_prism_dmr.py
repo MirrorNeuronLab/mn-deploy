@@ -7,7 +7,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 def test_cache_warmup_uses_sdk_catalog_recipe(monkeypatch, tmp_path, capsys):
     spec = importlib.util.spec_from_file_location(
-        "prism_dmr", SCRIPTS / "build-prism-dmr.py"
+        "prism_dmr", SCRIPTS / "lib/build-prism-model-runner.py"
     )
     wrapper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wrapper)
@@ -24,7 +24,9 @@ def test_cache_warmup_uses_sdk_catalog_recipe(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(
         wrapper, "settings", lambda _value: SimpleNamespace(accelerator="metal")
     )
-    monkeypatch.setattr("sys.argv", ["build-prism-dmr.py", "--backend", "metal"])
+    monkeypatch.setattr(
+        "sys.argv", ["build-prism-model-runner.py", "--backend", "metal"]
+    )
     wrapper.main()
     assert calls == [entry]
     assert (

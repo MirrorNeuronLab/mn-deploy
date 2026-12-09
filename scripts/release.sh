@@ -274,11 +274,11 @@ prepare_release_metadata() {
   # The aggregate tag identifies a release set, not every distribution version.
   # Solve dependencies before changing installer/Compose pins or freezing them.
   "$PUBLISH_PYTHON" \
-    "${DEPLOY_DIR}/scripts/prepare-python-package-index.py" \
+    "${DEPLOY_DIR}/scripts/lib/python-package-index.py" \
     "$index_file" "$WORKSPACE_ROOT" "$VERSION" --independent \
     --baseline "$MN_RELEASE_BASELINE" >/dev/null
 
-  "$PUBLISH_PYTHON" "${DEPLOY_DIR}/scripts/release-contract.py" pin-compose-web-ui \
+  "$PUBLISH_PYTHON" "${DEPLOY_DIR}/scripts/lib/release-contract.py" pin-compose-web-ui \
     "${DEPLOY_DIR}/docker-compose.yml" "$VERSION"
   update_installer_pins
   prepare_install_support_snapshot
@@ -333,13 +333,13 @@ publish_and_verify_gar() {
 
   if should_run_phase computer-use; then
     CURRENT_PHASE="computer-use"
-    "$PUBLISH_PYTHON" "${SCRIPT_DIR}/publish_computer_use_to_google_artifact_registry.py" \
+    "$PUBLISH_PYTHON" "${SCRIPT_DIR}/lib/publish-computer-use-app.py" \
       --skills-dir "${WORKSPACE_ROOT}/mn-skills" --project "$PROJECT" --location "$LOCATION" --apply
   fi
 
   if should_run_phase python; then
     CURRENT_PHASE="python"
-    "${SCRIPT_DIR}/publish.sh" python \
+    "${SCRIPT_DIR}/publish/publish-component.sh" python \
       --python "$PUBLISH_PYTHON" \
       --project "$PROJECT" \
       --location "$LOCATION" \
@@ -349,9 +349,9 @@ publish_and_verify_gar() {
 
   if should_run_phase clients; then
     CURRENT_PHASE="clients"
-    "${SCRIPT_DIR}/publish.sh" clients --version "$TAG" --project "$PROJECT" --location "$LOCATION" --from-tag --apply
+    "${SCRIPT_DIR}/publish/publish-component.sh" clients --version "$TAG" --project "$PROJECT" --location "$LOCATION" --from-tag --apply
     generic_version_published mn-web-ui-server "$TAG" ||
-      "${SCRIPT_DIR}/publish.sh" web-ui-server --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
+      "${SCRIPT_DIR}/publish/publish-component.sh" web-ui-server --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
   fi
 
   if should_run_phase sdk; then
@@ -359,24 +359,24 @@ publish_and_verify_gar() {
     # mn-sdk keeps its own version line; publish its binaries only when that version is new.
     sdk_tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' "${WORKSPACE_ROOT}/mn-sdk/python/pyproject.toml" | head -n 1)"
     generic_version_published mn-sdk "$sdk_tag" ||
-      "${SCRIPT_DIR}/publish.sh" sdk --version "$sdk_tag" --project "$PROJECT" --location "$LOCATION" --apply
+      "${SCRIPT_DIR}/publish/publish-component.sh" sdk --version "$sdk_tag" --project "$PROJECT" --location "$LOCATION" --apply
   fi
 
   if should_run_phase motifs; then
     CURRENT_PHASE="motifs"
     generic_version_published mn-motifs "$TAG" ||
-      "${SCRIPT_DIR}/publish.sh" motifs --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
+      "${SCRIPT_DIR}/publish/publish-component.sh" motifs --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
   fi
 
   if should_run_phase skills-wasm; then
     CURRENT_PHASE="skills-wasm"
     generic_version_published mn-skills-wasm "$TAG" ||
-      "${SCRIPT_DIR}/publish.sh" skills-wasm --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
+      "${SCRIPT_DIR}/publish/publish-component.sh" skills-wasm --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
   fi
 
   if should_run_phase web-ui; then
     CURRENT_PHASE="web-ui"
-    "${SCRIPT_DIR}/publish.sh" web-ui \
+    "${SCRIPT_DIR}/publish/publish-component.sh" web-ui \
       --version "$VERSION" \
       --project "$PROJECT" \
       --location "$LOCATION" \
@@ -399,7 +399,7 @@ publish_and_verify_gar() {
         trap 'git -C "${WORKSPACE_ROOT}/Membrane" worktree remove --force "$membrane_dir" >/dev/null 2>&1 || true; rm -rf "$membrane_worktree_root"' EXIT
         git -C "${WORKSPACE_ROOT}/Membrane" worktree add \
           --detach "$membrane_dir" "refs/tags/${TAG}" >/dev/null
-        "${SCRIPT_DIR}/publish.sh" membrane \
+        "${SCRIPT_DIR}/publish/publish-component.sh" membrane \
           --apply \
           --version "$TAG" \
           --membrane-dir "$membrane_dir" \
@@ -423,7 +423,7 @@ publish_and_verify_gar() {
     if ! grep -qx "$VERSION" "$core_tags_file" ||
       ! grep -qx "$TAG" "$core_tags_file" ||
       ! grep -qx latest "$core_tags_file"; then
-      "${SCRIPT_DIR}/publish.sh" core \
+      "${SCRIPT_DIR}/publish/publish-component.sh" core \
         --apply \
         --version "$TAG" \
         --project "$PROJECT" \
@@ -493,7 +493,7 @@ EOF
     git -C "${WORKSPACE_ROOT}/otterdesk-blueprints" fetch --quiet origin main
     [[ "$(git -C "${WORKSPACE_ROOT}/otterdesk-blueprints" rev-parse HEAD)" == "$(git -C "${WORKSPACE_ROOT}/otterdesk-blueprints" rev-parse origin/main)" ]] ||
       die "otterdesk-blueprints is not synchronized with origin/main."
-    "$PUBLISH_PYTHON" "${DEPLOY_DIR}/scripts/release-contract.py" blueprints \
+    "$PUBLISH_PYTHON" "${DEPLOY_DIR}/scripts/lib/release-contract.py" blueprints \
       "${DEPLOY_DIR}/package-index/python-packages.toml" "${WORKSPACE_ROOT}/otterdesk-blueprints"
     commit_and_push_if_changed otterdesk-blueprints "Pin blueprint dependencies for ${TAG}" .
   fi
@@ -504,7 +504,7 @@ release_usage() {
 Usage: scripts/release.sh COMMAND [OPTIONS]
 
   all            Release the complete tagged set. Use --plan for a preview.
-  changed        Preview changed components. Use --apply to publish them.
+  changed        Same as scripts/update.sh: preview changed components, --apply publishes.
   check-runtime  Run the offline release checks or pass --two-runtimes for acceptance.
 
 Run a command with --help for its options.
@@ -515,11 +515,7 @@ case "${1:-}" in
 all) shift ;;
 changed)
   shift
-  # shellcheck source=release/commands.sh
-  source "$SCRIPT_DIR/release/commands.sh"
-  export PYTHONDONTWRITEBYTECODE=1
-  python=$(release_python "$DEPLOY_DIR" python3)
-  exec "$python" "$SCRIPT_DIR/update-changed-components.py" "$@"
+  exec "$SCRIPT_DIR/update.sh" "$@"
   ;;
 check-runtime)
   shift
@@ -565,8 +561,8 @@ done
 if [[ "$PLAN" == "Y" ]]; then
   select_python_plan_environment
 else
-  # shellcheck source=release/commands.sh
-  source "$SCRIPT_DIR/release/commands.sh"
+  # shellcheck source=release/common.sh
+  source "$SCRIPT_DIR/release/common.sh"
   PUBLISH_PYTHON=$(release_python "$DEPLOY_DIR" python3)
 fi
 
@@ -578,7 +574,7 @@ if [[ -z "$VERSION" ]]; then
       git -C "${WORKSPACE_ROOT}/${repo}" fetch --quiet origin main --tags
     done
   fi
-  VERSION="$("$PUBLISH_PYTHON" "${DEPLOY_DIR}/scripts/release-contract.py" next-version \
+  VERSION="$("$PUBLISH_PYTHON" "${DEPLOY_DIR}/scripts/lib/release-contract.py" next-version \
     "$WORKSPACE_ROOT" "${REPOSITORIES[@]}")"
   [[ -n "$VERSION" ]] || {
     printf 'No source changes since the last release.\n'
@@ -589,10 +585,10 @@ MN_RELEASE_BASELINE="$(sed -n 's/^MN_DEFAULT_INSTALL_VERSION=.*:-\(v[0-9.]*\)}"/
 validate_version "$VERSION"
 if [[ "$PLAN" == "Y" ]]; then
   printf 'Next release: v%s (local tags and committed source; publish refreshes remote tags).\n' "$VERSION"
-  "$PUBLISH_PYTHON" "${DEPLOY_DIR}/scripts/prepare-python-package-index.py" \
+  "$PUBLISH_PYTHON" "${DEPLOY_DIR}/scripts/lib/python-package-index.py" \
     "${DEPLOY_DIR}/package-index/python-packages.toml" "$WORKSPACE_ROOT" "$VERSION" \
     --independent --baseline "$MN_RELEASE_BASELINE" --dry-run >/dev/null
-  "$PUBLISH_PYTHON" "${SCRIPT_DIR}/publish_computer_use_to_google_artifact_registry.py"
+  "$PUBLISH_PYTHON" "${SCRIPT_DIR}/lib/publish-computer-use-app.py"
   exit 0
 fi
 TAG="v${VERSION}"

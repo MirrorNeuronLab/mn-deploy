@@ -11,16 +11,22 @@ Publish only the artifacts whose source changed. Each gets its own next
 version; nothing else is rebuilt or re-uploaded:
 
 ```bash
-./scripts/release.sh changed          # Plan (the default): show what would change.
-./scripts/release.sh changed --apply  # Build, publish, verify, then commit the new pins.
-./scripts/release.sh changed --only motifs skills-wasm --apply
+./scripts/update.sh          # Plan (the default): show each changed component and its next version.
+./scripts/update.sh --apply  # Build, publish, verify, then commit and push the new pins.
+./scripts/update.sh --only clients web-ui motifs skills-wasm --apply --no-web-ui-server
 ```
+
+Every changed component gets the next patch version (mn-sdk included: its
+wheel and native binaries move together, and the bump is written into
+`python/pyproject.toml`, `rust/Cargo.toml` and `rust/Cargo.lock` after a
+successful publish; commit those in mn-sdk). `./scripts/release.sh changed`
+is the same command.
 
 Kinds: `python` (including the mn-sdk wheel), `clients` (with `mn-web-ui-server`),
 `sdk`, `motifs`, `skills-wasm`, `web-ui`, `core` and `membrane`. A first
 release of `mn-motifs` or `mn-skills-wasm` publishes the version install.sh
 already pins. Every single publisher also plans by default:
-`./scripts/publish.sh <kind> --version vX.Y.Z` lists the uploads, and `--apply`
+`./scripts/publish/publish-component.sh <kind> --version vX.Y.Z` lists the uploads, and `--apply`
 performs them. See GOOGLE_ARTIFACT_REGISTRY.md for each artifact's format.
 
 ## Aggregate release
@@ -96,29 +102,29 @@ is present, finalization also requires it to be clean and synchronized.
 ## Component publishers
 
 The aggregate release publishes the computer-use app, Python packages, Wasm
-clients, Web UI, Membrane and Core. Run `scripts/publish.sh --help` to list
-the individual publishers and `scripts/publish.sh clients --help` for an
+clients, Web UI, Membrane and Core. Run `scripts/publish/publish-component.sh --help` to list
+the individual publishers and `scripts/publish/publish-component.sh clients --help` for an
 example of the available options.
 
-Use `scripts/publish.sh otterdesk` for an independent desktop release and
-`scripts/publish.sh dmr` to restore the native runners pinned by the SDK.
+Use `scripts/publish/publish-component.sh otterdesk` for an independent desktop release and
+`scripts/publish/publish-component.sh dmr` to restore the native runners pinned by the SDK.
 Publishing environments, package indexes, and generated artifacts keep their
 existing locations under `mn-deploy/`.
 
 Each publisher also supports a dry run or focused backfill. For example:
 
 ```bash
-./scripts/publish.sh python \
+./scripts/publish/publish-component.sh python \
   --python ./.venv-gar-publish/bin/python \
   --project mirrorneuron-public-packages \
   --no-prune
 
-./scripts/publish.sh web-ui --version v1.3.43
+./scripts/publish/publish-component.sh web-ui --version v1.3.43
 
-./scripts/publish.sh core \
+./scripts/publish/publish-component.sh core \
   --apply --version v1.3.43
 
-./scripts/publish.sh membrane \
+./scripts/publish/publish-component.sh membrane \
   --apply --version v1.3.43 --skip-binary
 ```
 
@@ -227,8 +233,8 @@ The aggregate release publishes the native app before its Python skill. For an
 independent app release from the checked source, use Python 3.12+ on macOS:
 
 ```bash
-./scripts/publish.sh computer-use
-MN_NOTARY_KEYCHAIN_PROFILE=release ./scripts/publish.sh computer-use --apply
+./scripts/publish/publish-component.sh computer-use
+MN_NOTARY_KEYCHAIN_PROFILE=release ./scripts/publish/publish-component.sh computer-use --apply
 ```
 
 The default targets are arm64 and x86_64; `--architectures arm64` selects one.

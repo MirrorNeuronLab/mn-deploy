@@ -62,25 +62,25 @@ checkouts. Set `MN_CLIENT_SOURCE_ROOT` to select a different client workspace.
 A missing `mn-client-support` sibling is cloned from `main`. Use
 `./install_dev.sh --mode github` for GitHub sources and `--help-all` for options.
 
-Install Rust with rustup. Run `./scripts/preapare_dev.sh` to prepare the Rust
+Install Rust with rustup. Run `./scripts/dev/prepare-dev-toolchain.sh` to prepare the Rust
 `wasm32-wasip2` target, the WASI C toolchain used to build `mn-api`, and Podman.
 The script installs Podman if needed and verifies its API before reporting success.
 On Linux (including ARM64 Spark) and macOS, it downloads the host's pinned
 WASI SDK, verifies its SHA-256 checksum, and caches it under
 `${XDG_DATA_HOME:-$HOME/.local/share}/mirrorneuron/dev`. Subsequent builds
 reuse it. An existing `WASI_SDK_PATH` or target compiler takes precedence.
-`./scripts/preapare_dev.sh --wasi-path` checks and prints the installed SDK
+`./scripts/dev/prepare-dev-toolchain.sh --wasi-path` checks and prints the installed SDK
 path for callers that already have the `wasm32-wasip2` target.
 
 For a standalone artifact build, use the SDK directory printed by the script.
 
 ```bash
-WASI_SDK_PATH=$(./scripts/preapare_dev.sh --wasi-only) && export WASI_SDK_PATH
-./scripts/artifacts.sh clients /path/to/dist --wasm-only
+WASI_SDK_PATH=$(./scripts/dev/prepare-dev-toolchain.sh --wasi-only) && export WASI_SDK_PATH
+./scripts/release/client-artifacts.sh clients /path/to/dist --wasm-only
 ```
 
 This writes `mn.wasm`, `mn-api.wasm`, `mn-client-support.wasm`, and their
-checksums. Run `./scripts/publish.sh clients --version vX.Y.Z` to preview the GAR
+checksums. Run `./scripts/publish/publish-component.sh clients --version vX.Y.Z` to preview the GAR
 packages. Add `--apply` to publish and verify them.
 
 The developer `setup.sh` shortcut builds the same clients and exposes them through
@@ -357,7 +357,7 @@ Check or control installed services:
 Clear runtime Redis state:
 
 ```bash
-./scripts/clear-redis.sh --yes
+./scripts/dev/clear-runtime-redis.sh --yes
 ```
 
 Commit and push changes across sibling development repositories:
@@ -416,24 +416,24 @@ Run its isolated Git regression test with:
 
 Run these commands from the `mn-deploy` checkout. Each accepts `--help`.
 
-| Command                  | Purpose                                                                                                                 |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `scripts/release.sh`     | Preview or run a full release with `all`, update individual components with `changed`, or run the `check-runtime` gate. |
-| `scripts/publish.sh`     | Select one GAR publisher, for example `scripts/publish.sh clients --version v2.0.1`. Add `--apply` to publish.          |
-| `scripts/artifacts.sh`   | Build Wasm clients with `clients`, validate a release `tag`, create a source `zip`, or `check` artifact files.          |
-| `scripts/clear-redis.sh` | Clear the selected Redis database or all Redis state after confirmation.                                                |
+| Command                                | Purpose                                                                                                                          |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/release.sh`                   | Preview or run a full release with `all`, update individual components with `changed`, or run the `check-runtime` gate.          |
+| `scripts/publish/publish-component.sh` | Select one GAR publisher, for example `scripts/publish/publish-component.sh clients --version v2.0.1`. Add `--apply` to publish. |
+| `scripts/release/client-artifacts.sh`  | Build Wasm clients with `clients`, validate a release `tag`, create a source `zip`, or `check` artifact files.                   |
+| `scripts/dev/clear-runtime-redis.sh`   | Clear the selected Redis database or all Redis state after confirmation.                                                         |
 
-The Python publisher path printed by `setup_google_artifact_registry.sh` also forwards to `scripts/publish.sh python`.
+The Python publisher path printed by `setup_google_artifact_registry.sh` also forwards to `scripts/publish/publish-component.sh python`.
 
 ## Publish changed components without advancing the runtime release
 
 ```bash
-./scripts/release.sh changed --plan
-./scripts/release.sh changed --apply
-./scripts/release.sh changed --apply --only python web-ui
-./scripts/release.sh changed --apply --only clients --publish-scripts
-./scripts/release.sh changed --apply --publish-scripts
-./scripts/release.sh changed --apply --publish-scripts --remove-old-versions
+./scripts/update.sh            # plan (same as --plan)
+./scripts/update.sh --apply
+./scripts/update.sh --apply --only python web-ui
+./scripts/update.sh --apply --only clients --publish-scripts
+./scripts/update.sh --apply --publish-scripts
+./scripts/update.sh --apply --publish-scripts --remove-old-versions
 ```
 
 This helper keeps `MN_DEFAULT_CORE_VERSION` and `MN_DEFAULT_INSTALL_VERSION`
@@ -563,7 +563,7 @@ see [Google's npm package contract](https://docs.cloud.google.com/artifact-regis
   `mn-native-sdk-grpc` host binaries for the platform, the Linux worker CLI,
   the authoring wheel and the agent catalog, each checked against its
   published `.sha256`. Publish a release with
-  `scripts/publish.sh sdk --version vX.Y.Z --apply`.
+  `scripts/publish/publish-component.sh sdk --version vX.Y.Z --apply`.
   With no version flags, binary installs use `v1.3.47` for Core, SDK, CLI, API,
   Web UI, the package index, Membrane, and installer support.
 - Versioned installer support files live under `install_support/<version>/`.
@@ -608,7 +608,7 @@ ensure-context-engine` performs the same package preparation for an existing
 - GAR publish/sync dry run:
 
   ```bash
-  ./scripts/publish.sh python \
+  ./scripts/publish/publish-component.sh python \
     --project mirrorneuron-public-packages \
     --location us-central1 \
     --repository agent-skills
@@ -617,7 +617,7 @@ ensure-context-engine` performs the same package preparation for an existing
 - GAR publish/sync apply:
 
   ```bash
-  ./scripts/publish.sh python \
+  ./scripts/publish/publish-component.sh python \
     --apply \
     --project mirrorneuron-public-packages \
     --location us-central1 \
@@ -627,13 +627,13 @@ ensure-context-engine` performs the same package preparation for an existing
 - Web UI GAR npm publish dry run:
 
   ```bash
-  ./scripts/publish.sh web-ui --version v1.2.30
+  ./scripts/publish/publish-component.sh web-ui --version v1.2.30
   ```
 
 - Web UI GAR npm publish apply:
 
   ```bash
-  ./scripts/publish.sh web-ui \
+  ./scripts/publish/publish-component.sh web-ui \
     --apply \
     --version v1.2.30
   ```
@@ -641,7 +641,7 @@ ensure-context-engine` performs the same package preparation for an existing
 - Public Core multi-platform Docker image GAR apply:
 
   ```bash
-  ./scripts/publish.sh core \
+  ./scripts/publish/publish-component.sh core \
     --apply \
     --version v1.2.30
   ```
@@ -653,14 +653,14 @@ ensure-context-engine` performs the same package preparation for an existing
 - Public Membrane Rust binary and Docker image GAR dry run:
 
   ```bash
-  ./scripts/publish.sh membrane \
+  ./scripts/publish/publish-component.sh membrane \
     --version v1.2.8
   ```
 
 - Public Membrane Rust binary and Docker image GAR apply:
 
   ```bash
-  ./scripts/publish.sh membrane \
+  ./scripts/publish/publish-component.sh membrane \
     --apply \
     --version v1.2.8
   ```
@@ -672,7 +672,7 @@ ensure-context-engine` performs the same package preparation for an existing
 - Public Otterdesk desktop app package GAR apply:
 
   ```bash
-  ./scripts/publish.sh otterdesk \
+  ./scripts/publish/publish-component.sh otterdesk \
     --apply \
     --version v1.2.8
   ```
@@ -867,7 +867,7 @@ Compose JavaScript without Docker or a live runtime.
 
 ## Native computer-use app releases
 
-`scripts/publish.sh computer-use` plans by default;
+`scripts/publish/publish-component.sh computer-use` plans by default;
 `--apply` builds, Developer ID signs, notarizes, staples and publishes macOS arm64
 and x86_64 ZIPs to public `mirrorneuron-binaries/mn-computer-use` in GAR. The native
 app version plus the SHA-256 of bundled Swift/plist sources identifies an immutable
@@ -876,7 +876,7 @@ must match and are verified through anonymous HTTPS downloads. Unchanged release
 are verified and reused. The tool never changes repository IAM or overwrites files.
 
 `release.sh all` runs the `computer-use` phase before Python publication;
-`update-changed-components.py` also publishes/verifies native artifacts before a
+`release-changed-components.py` also publishes/verifies native artifacts before a
 changed computer-use skill wheel. New builds require macOS with Xcode Command Line
 Tools, a Developer ID Application identity for team `983M79B224`, and either
 `MN_NOTARY_KEYCHAIN_PROFILE`, `KEY`/`KEY_ID`/`ISSUER`, or

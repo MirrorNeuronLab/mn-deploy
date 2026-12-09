@@ -38,7 +38,7 @@ for component in mn-client-support mn-cli mn-api; do
 done
 export MN_RUST_CLIENT_BIN="$VALIDATION_HOME/wasm-bin"
 mkdir -p "$MN_RUST_CLIENT_BIN"
-"$DEPLOY_DIR/scripts/artifacts.sh" clients "$MN_RUST_CLIENT_BIN" --wasm-only
+"$DEPLOY_DIR/scripts/release/client-artifacts.sh" clients "$MN_RUST_CLIENT_BIN" --wasm-only
 engine="${MN_WASMTIME_BIN:-$(command -v wasmtime)}"
 ln -s "$engine" "$MN_RUST_CLIENT_BIN/wasmtime"
 for command in mn mn-api mn-client-support; do
@@ -65,7 +65,7 @@ cp "$CARGO_TARGET_DIR/debug/mn-web-ui-server" "$MN_RUST_CLIENT_BIN/"
   tests/integration/contracts/test_api_python_parity.py \
   tests/integration/contracts/test_wasm_release.py)
 (cd "$WORKSPACE_ROOT/MirrorNeuron" && mix test --no-start tests/unit/grpc/runtime_control_auth_test.exs tests/unit/grpc/runtime_membership_test.exs tests/unit/grpc/runtime_control_route_test.exs tests/unit/runner/core_environment_test.exs tests/e2e/runner/core_connection_test.exs)
-"$VALIDATION_PYTHON" "$DEPLOY_DIR/scripts/prepare-python-package-index.py" \
+"$VALIDATION_PYTHON" "$DEPLOY_DIR/scripts/lib/python-package-index.py" \
   "$DEPLOY_DIR/package-index/python-packages.toml" "$WORKSPACE_ROOT" 1.4.8 --verify-worktree --verify-dependencies
 if [ "$live" = Y ]; then
   (cd "$WORKSPACE_ROOT/mn-system-tests" && MN_SPLIT_RUNTIME_ACCEPTANCE=1 "$VALIDATION_PYTHON" -m pytest -q \

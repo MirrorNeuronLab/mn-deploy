@@ -19,7 +19,7 @@ SKIP_BUILD="N"
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/publish.sh web-ui --version VERSION [options]
+Usage: ./scripts/publish/publish-component.sh web-ui --version VERSION [options]
 
 Build a self-contained mirrorneuron-web-ui npm package from the local checkout
 and publish it to Google Artifact Registry. GitHub workflow artifacts are not inputs. The public npm registry is used only

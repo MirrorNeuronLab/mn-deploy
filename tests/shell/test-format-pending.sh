@@ -32,7 +32,7 @@ echo 'const a=1' >app.js
 echo 'input: [1,2]' >ci.yaml
 
 format_pending() {
-  uvx --from pre-commit==4.5.1 python "$REPO_DIR/scripts/format-pending.py" "$base" "$@"
+  uvx --from pre-commit==4.5.1 python "$REPO_DIR/scripts/dev/format-pending-changes.py" "$base" "$@"
 }
 
 format_pending ruff-format

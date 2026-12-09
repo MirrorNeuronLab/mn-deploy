@@ -1461,6 +1461,7 @@ function mn_install_sdk_environment() (
 
 # Download one file of a GAR generic package and verify its published checksum.
 # Usage: mn_gar_generic_file PACKAGE VERSION FILE DEST [quiet]
+# Returns 1 when the file cannot be downloaded and 2 when its checksum fails.
 function mn_gar_generic_file() {
   local package=$1 version=$2 file=$3 dest=$4 quiet=${5:-} base expected actual
   local project="${MN_GAR_PROJECT:-$MN_DEFAULT_CORE_GAR_PROJECT}" region="${MN_GAR_LOCATION:-$MN_DEFAULT_CORE_GAR_LOCATION}"
@@ -1477,7 +1478,7 @@ function mn_gar_generic_file() {
   rm -f "$dest.sha256"
   if ! [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || [ "${actual%% *}" != "$expected" ]; then
     print_error "Invalid checksum for $package $version ($file)."
-    return 1
+    return 2
   fi
 }
 
@@ -1519,9 +1520,14 @@ function mn_fetch_sdk_wheel() {
 
 # Fetch the mn-motifs catalog archive. Older installs pinned it inside mn-sdk.
 function mn_fetch_motifs() {
-  local version=$1 sdk_version=$2 dest=$3
-  mn_gar_generic_file mn-motifs "$version" mn-motifs.tar.gz "$dest" quiet && return
-  mn_sdk_release_file mn-motifs.tar.gz "$dest" "$sdk_version"
+  local version=$1 sdk_version=$2 dest=$3 status=0
+  mn_gar_generic_file mn-motifs "$version" mn-motifs.tar.gz "$dest" quiet || status=$?
+  case "$status" in
+  0) return 0 ;;
+  # Not published as its own package: the archive is still in the mn-sdk release.
+  1) mn_sdk_release_file mn-motifs.tar.gz "$dest" "$sdk_version" ;;
+  *) return 1 ;;
+  esac
 }
 
 function mn_install_released_sdk() (
@@ -2481,23 +2487,15 @@ function mn_client_target() {
 }
 
 function mn_client_asset() {
-  local command="$1" repo="$2" tag="$3" dest="$4" target="$5" asset="$1-$5" url checksum actual
+  local command="$1" tag="$2" dest="$3" target="$4" asset="$1-$4" checksum actual
   mn_validate_version_tag_or_exit "$tag"
-  if [ -n "${MN_CLIENT_DIST_DIR:-}" ]; then
-    cp "$MN_CLIENT_DIST_DIR/$asset" "$dest" && cp "$MN_CLIENT_DIST_DIR/$asset.sha256" "$dest.sha256" || return 1
-  elif mn_gar_generic_file "$command" "$tag" "$asset" "$dest" quiet; then
-    # mn_gar_generic_file has verified the checksum.
+  if [ -z "${MN_CLIENT_DIST_DIR:-}" ]; then
+    # Native client assets are published only to GAR; mn_gar_generic_file verifies the checksum.
+    mn_gar_generic_file "$command" "$tag" "$asset" "$dest" || return 1
     chmod 755 "$dest"
     return
-  else
-    # Releases published before the GAR package exist only as GitHub assets.
-    url="https://github.com/MirrorNeuronLab/$repo/releases/download/$tag/$asset"
-    if ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$url" -o "$dest" ||
-      ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$url.sha256" -o "$dest.sha256"; then
-      print_error "Cannot download $command $tag for $target. Use a matching native release or install_dev.sh."
-      return 1
-    fi
   fi
+  cp "$MN_CLIENT_DIST_DIR/$asset" "$dest" && cp "$MN_CLIENT_DIST_DIR/$asset.sha256" "$dest.sha256" || return 1
   checksum="$(awk 'NR == 1 {print $1}' "$dest.sha256")"
   if command -v shasum >/dev/null; then actual="$(shasum -a 256 "$dest")"; else actual="$(sha256sum "$dest")"; fi
   if ! [[ "$checksum" =~ ^[a-fA-F0-9]{64}$ ]] || [ "${actual%% *}" != "$checksum" ]; then
@@ -2605,7 +2603,7 @@ function mn_stage_client_commands() {
     esac
     if [ "$command" = mn-web-ui-server ]; then
       target="$(mn_client_target)" || return 1
-      mn_client_asset "$command" "$repo" "$ref" "$stage/bin/$command" "$target" || return 1
+      mn_client_asset "$command" "$ref" "$stage/bin/$command" "$target" || return 1
     else
       mn_client_wasm_asset "$command" "$repo" "$ref" "$stage/bin" || return 1
     fi

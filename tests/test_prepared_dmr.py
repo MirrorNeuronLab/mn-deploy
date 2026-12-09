@@ -26,7 +26,7 @@ def archived_recipe():
 
 def publisher():
     spec = importlib.util.spec_from_file_location(
-        "prepared_dmr", SCRIPTS / "publish-prepared-dmr.py"
+        "prepared_dmr", SCRIPTS / "lib/publish-model-runners.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -109,7 +109,7 @@ def test_publisher_does_not_upload_without_apply(monkeypatch, tmp_path):
         module.subprocess, "run", lambda *args, **kwargs: pytest.fail("uploaded")
     )
     monkeypatch.setattr(
-        "sys.argv", ["publish-prepared-dmr.py", "--output", str(tmp_path)]
+        "sys.argv", ["publish-model-runners.py", "--output", str(tmp_path)]
     )
     module.main()
 
@@ -263,7 +263,7 @@ def test_cli_reuses_saved_archives_without_rebuilding(monkeypatch, tmp_path):
         sys,
         "argv",
         [
-            "publish-prepared-dmr.py",
+            "publish-model-runners.py",
             "--model",
             "inkling-2-mini:q4_k_m",
             "--from-directory",
@@ -285,7 +285,7 @@ def test_restore_wrapper_uses_selected_python_and_preserves_arguments(tmp_path):
         f"#!{sys.executable}\nimport json,os,sys\nfrom pathlib import Path\nPath({str(output)!r}).write_text(json.dumps([sys.argv[1:],os.environ['CLOUDSDK_PYTHON']]))\n"
     )
     python.chmod(0o755)
-    wrapper = SCRIPTS / "publish.sh"
+    wrapper = SCRIPTS / "publish/publish-component.sh"
     env = {**os.environ, "MN_PUBLISH_PYTHON": str(python)}
     env.pop("CLOUDSDK_PYTHON", None)
     result = subprocess.run(
@@ -305,7 +305,7 @@ def test_restore_wrapper_uses_selected_python_and_preserves_arguments(tmp_path):
     assert result.returncode == 0, result.stderr
     arguments, cloud_python = json.loads(output.read_text())
     assert arguments == [
-        str(wrapper.with_name("publish-prepared-dmr.py")),
+        str(SCRIPTS / "lib/publish-model-runners.py"),
         "--match-catalog",
         "--from-directory",
         "archive path with spaces",
@@ -319,7 +319,7 @@ def test_help_does_not_require_sdk_initialization(monkeypatch):
     monkeypatch.setattr(
         module, "catalog_recipe", lambda *_: pytest.fail("initialized SDK for help")
     )
-    monkeypatch.setattr(sys, "argv", ["publish-prepared-dmr.py", "--help"])
+    monkeypatch.setattr(sys, "argv", ["publish-model-runners.py", "--help"])
     with pytest.raises(SystemExit) as result:
         module.main()
     assert result.value.code == 0

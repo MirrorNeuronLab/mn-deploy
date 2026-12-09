@@ -30,7 +30,7 @@ jobs:
 
       - name: Validate release tag
         id: version
-        run: scripts/artifacts.sh tag "$GITHUB_REF_NAME"
+        run: scripts/release/client-artifacts.sh tag "$GITHUB_REF_NAME"
 
       - name: Validate install support snapshot
         shell: bash
@@ -53,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/release-assets
-          scripts/artifacts.sh zip "$TAG_NAME" dist/release-assets
+          scripts/release/client-artifacts.sh zip "$TAG_NAME" dist/release-assets
 
       - name: Create SHA256 checksums
         shell: bash
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t artifacts < <(find dist/release-assets -maxdepth 1 -type f \( -name '*.zip' -o -name '*.whl' -o -name '*.tar.gz' -o -name 'SHA256SUMS.txt' \) | LC_ALL=C sort)
-          scripts/artifacts.sh check "${artifacts[@]}"
+          scripts/release/client-artifacts.sh check "${artifacts[@]}"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4

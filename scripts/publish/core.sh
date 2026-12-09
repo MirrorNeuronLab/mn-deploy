@@ -6,12 +6,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOY_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORKSPACE_ROOT="$(cd "${DEPLOY_DIR}/.." && pwd)"
 
-# shellcheck source=../release/commands.sh
-source "$SCRIPT_DIR/release/commands.sh"
-# shellcheck source=../release/registry.sh
-source "$SCRIPT_DIR/release/registry.sh"
-# shellcheck source=../release/multiarch.sh
-source "$SCRIPT_DIR/release/multiarch.sh"
+# shellcheck source=../release/common.sh
+source "$SCRIPT_DIR/release/common.sh"
+# shellcheck source=../release/artifact-registry.sh
+source "$SCRIPT_DIR/release/artifact-registry.sh"
+# shellcheck source=../release/multiarch-images.sh
+source "$SCRIPT_DIR/release/multiarch-images.sh"
 
 PROJECT="${MN_GAR_PROJECT:-mirrorneuron-public-packages}"
 LOCATION="${MN_GAR_LOCATION:-us-central1}"
@@ -34,7 +34,7 @@ WORKTREE_DIR=""
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/publish.sh core [options]
+Usage: ./scripts/publish/publish-component.sh core [options]
 
 Build and publish the Core Docker image from the exact requested Core Git tag.
 The script defaults to a dry run. Pass --apply to create/configure the GAR
@@ -63,9 +63,9 @@ Options:
   -h, --help                      Show this help.
 
 Examples:
-  ./scripts/publish.sh core --version v1.2.30
+  ./scripts/publish/publish-component.sh core --version v1.2.30
 
-  ./scripts/publish.sh core \
+  ./scripts/publish/publish-component.sh core \
     --apply \
     --version v1.2.30
 EOF

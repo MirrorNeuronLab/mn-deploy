@@ -24,7 +24,7 @@ Usage: ./install_dev.sh [--mode local|github] [options]
   --help-all         Show the full options for the selected source.
   -v, --verbose      Show build details.
 
-Run scripts/preapare_dev.sh to prepare the WASI SDK and Podman ahead of installation.
+Run scripts/dev/prepare-dev-toolchain.sh to prepare the WASI SDK and Podman ahead of installation.
 EOF
 }
 
@@ -470,7 +470,7 @@ function mn_stage_client_commands() {
     case "$command" in mn) repo=mn-cli ;; mn-web-ui-server | mn-api) repo=mn-api ;; *) repo=mn-client-support ;; esac
     if [ "$command" = mn-api ] && [ -z "${CC_wasm32_wasip2:-}${WASI_SDK_PATH:-}" ] &&
       ! command -v wasm32-wasip2-clang >/dev/null; then
-      WASI_SDK_PATH=$("$dev_dir/scripts/preapare_dev.sh" --wasi-only) || return 1
+      WASI_SDK_PATH=$("$dev_dir/scripts/dev/prepare-dev-toolchain.sh" --wasi-only) || return 1
       export WASI_SDK_PATH
     fi
     if [ "$command" = mn-web-ui-server ]; then

@@ -10,6 +10,7 @@ import sys
 import pytest
 
 from test_release_contract import commit, git, indexer, repository
+from test_update_changed_components import repair as updater
 
 DEPLOY = Path(__file__).resolve().parents[1]
 SCRIPTS = DEPLOY / "scripts"
@@ -63,7 +64,7 @@ def test_generic_publishers_only_plan_without_apply(component, expected, tmp_pat
     gcloud.chmod(0o755)
     result = run(
         tmp_path,
-        SCRIPTS / "publish.sh",
+        SCRIPTS / "publish/publish-component.sh",
         component,
         "--version",
         "1.2.3",
@@ -76,7 +77,13 @@ def test_generic_publishers_only_plan_without_apply(component, expected, tmp_pat
 
 def test_generic_publishers_reject_an_invalid_version(tmp_path):
     for component in ("motifs", "skills-wasm", "web-ui-server"):
-        result = run(tmp_path, SCRIPTS / "publish.sh", component, "--version", "latest")
+        result = run(
+            tmp_path,
+            SCRIPTS / "publish/publish-component.sh",
+            component,
+            "--version",
+            "latest",
+        )
         assert result.returncode != 0
 
 
@@ -104,7 +111,7 @@ def test_skill_components_stage_with_their_manifest_and_checksums(tmp_path):
     out = tmp_path / "out"
     result = run(
         tmp_path,
-        SCRIPTS / "publish.sh",
+        SCRIPTS / "publish/publish-component.sh",
         "skills-wasm",
         "--version",
         "v1.2.3",
@@ -141,7 +148,7 @@ def test_skill_components_reject_a_manifest_mismatch(defect, tmp_path):
         (build / "components.json").write_text(json.dumps(pins))
     result = run(
         tmp_path,
-        SCRIPTS / "publish.sh",
+        SCRIPTS / "publish/publish-component.sh",
         "skills-wasm",
         "--version",
         "v1.2.3",
@@ -166,7 +173,7 @@ def test_motifs_archive_a_pinned_commit(tmp_path):
     out = tmp_path / "out"
     result = run(
         tmp_path,
-        SCRIPTS / "publish.sh",
+        SCRIPTS / "publish/publish-component.sh",
         "motifs",
         "--version",
         "v1.0.0",
@@ -188,29 +195,70 @@ def test_motifs_archive_a_pinned_commit(tmp_path):
     assert (out / "mn-motifs.tar.gz.sha256").read_text().split()[0] == digest
 
 
-def test_sdk_wheel_is_never_bumped_alone(tmp_path, capsys):
+def test_sdk_wheel_gets_the_next_patch_version_when_changed(tmp_path):
     repo = repository(tmp_path)
     project = repo / "pyproject.toml"
     project.write_text('[project]\nname = "mn-sdk"\nversion = "0.1.1"\n')
     (repo / "code.py").write_text("old\n")
     commit(repo)
     index = tmp_path / "index.toml"
+    fingerprint = indexer.source_fingerprint(tmp_path, "repo")
     index.write_text(
-        '[[packages]]\nname = "mn-sdk"\npath = "repo"\nversion = "0.1.1"\nauto_version = false\n'
+        '[[packages]]\nname = "mn-sdk"\npath = "repo"\nversion = "0.1.1"\n'
+        f'source_hash = "{fingerprint}"\n'
     )
     indexer.synchronize(index, tmp_path, "9.9.9", independent=True)
-    recorded = index.read_text()
+    assert 'version = "0.1.1"' in index.read_text()
     (repo / "code.py").write_text("new\n")
     commit(repo)
-    indexer.synchronize(index, tmp_path, "9.9.9", independent=True)
-    assert 'version = "0.1.1"' in project.read_text()
-    assert index.read_text() == recorded
-    assert "bump it to publish" in capsys.readouterr().err
-    # A deliberate bump of the project (with its Rust workspace) is published as is.
-    project.write_text('[project]\nname = "mn-sdk"\nversion = "0.2.0"\n')
-    commit(repo)
-    indexer.synchronize(index, tmp_path, "9.9.9", independent=True)
-    assert 'version = "0.2.0"' in index.read_text()
+    indexer.synchronize(
+        index, tmp_path, "9.9.9", independent=True, write_projects=False
+    )
+    assert 'version = "0.1.2"' in index.read_text()
+    assert 'version = "0.1.1"' in project.read_text()  # written only after publishing
+
+
+def test_sdk_release_sets_one_version_in_python_and_rust(tmp_path):
+    sdk = tmp_path / "mn-sdk"
+    (sdk / "python").mkdir(parents=True)
+    (sdk / "rust").mkdir()
+    (sdk / "python/pyproject.toml").write_text(
+        '[project]\nname = "mn-sdk"\nversion = "0.1.1"\n'
+        'dependencies = ["mn-sdk-ext-local-tracing>=0.1.1"]\n'
+    )
+    (sdk / "rust/Cargo.toml").write_text(
+        '[package]\nname = "mn-sdk"\nversion.workspace = true\n\n'
+        "[workspace]\nmembers = []\n\n"
+        '[workspace.package]\nversion = "0.1.1"\nedition = "2024"\n'
+    )
+    (sdk / "rust/Cargo.lock").write_text(
+        'version = 4\n\n[[package]]\nname = "mn-sdk"\nversion = "0.1.1"\n'
+        '\n[[package]]\nname = "thirdparty"\nversion = "0.1.1"\n'
+        'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+    )
+    files = updater.sdk_version_files(sdk, "0.1.2")
+    assert set(files) == {"python/pyproject.toml", "rust/Cargo.toml", "rust/Cargo.lock"}
+    assert 'version = "0.1.2"' in files["python/pyproject.toml"]
+    assert ">=0.1.1" in files["python/pyproject.toml"]
+    rust = updater.tomllib.loads(files["rust/Cargo.toml"])
+    assert rust["workspace"]["package"]["version"] == "0.1.2"
+    locked = {
+        p["name"]: p["version"]
+        for p in updater.tomllib.loads(files["rust/Cargo.lock"])["package"]
+    }
+    assert locked == {"mn-sdk": "0.1.2", "thirdparty": "0.1.1"}
+
+
+def test_restore_package_keeps_other_planned_bumps():
+    original = (
+        '# header\n[[packages]]\nname = "a"\nversion = "1.0.0"\n\n'
+        '[[packages]]\nname = "mn-sdk"\nversion = "0.1.1"\n'
+    )
+    prepared = original.replace("1.0.0", "1.0.1").replace("0.1.1", "0.1.2")
+    restored = updater.restore_package(prepared, original, "mn-sdk")
+    packages = updater.tomllib.loads(restored)["packages"]
+    assert [p["version"] for p in packages] == ["1.0.1", "0.1.1"]
+    assert restored.startswith("# header\n")
 
 
 def test_sdk_entry_follows_its_project_version():
@@ -218,7 +266,7 @@ def test_sdk_entry_follows_its_project_version():
         (DEPLOY / "package-index/python-packages.toml").read_text()
     )
     entry = next(p for p in data["packages"] if p["name"] == "mn-sdk")
-    assert entry["path"] == "mn-sdk/python" and entry["auto_version"] is False
+    assert entry["path"] == "mn-sdk/python" and "auto_version" not in entry
     pin = next(
         line
         for line in (DEPLOY / "install.sh").read_text().splitlines()
@@ -234,9 +282,59 @@ def test_install_reads_every_artifact_from_public_gar():
     source = (DEPLOY / "install.sh").read_text()
     for pin in ("MN_DEFAULT_MOTIFS_VERSION", "MN_DEFAULT_SKILLS_WASM_VERSION"):
         assert f'{pin}="${{{pin}:-v' in source
-    # The web UI proxy and the motif catalog come from GAR generic packages first.
-    assert 'mn_gar_generic_file "$command" "$tag" "$asset" "$dest" quiet' in source
+    # The web UI proxy and the motif catalog come from GAR generic packages, and
+    # MirrorNeuron artifacts are never downloaded from GitHub Releases.
+    assert (
+        'mn_gar_generic_file "$command" "$tag" "$asset" "$dest" || return 1' in source
+    )
+    assert "github.com/MirrorNeuronLab/$repo/releases" not in source
     assert "mn_gar_generic_file mn-motifs" in source
     # The authoring wheel comes from the public pip index.
     assert '"mn-sdk==${version#v}"' in source
     assert "MN_SKILLS_WASM_BASE_URL=" in source
+
+
+def install_function(source, name):
+    start = source.index(f"function {name}() {{")
+    return source[start : source.index("\n}\n", start) + 3]
+
+
+@pytest.mark.parametrize(
+    ("served", "status", "fallback"),
+    [("good", 0, False), ("missing", 0, True), ("corrupt", 1, False)],
+)
+def test_motifs_fall_back_only_when_the_package_is_missing(
+    tmp_path, served, status, fallback
+):
+    source = (DEPLOY / "install.sh").read_text()
+    payload = tmp_path / "payload"
+    payload.write_text("catalog\n")
+    digest = hashlib.sha256(payload.read_bytes()).hexdigest()
+    (tmp_path / "bin").mkdir()
+    curl = tmp_path / "bin/curl"
+    curl.write_text(f"""#!/usr/bin/env bash
+for arg; do case "$arg" in https://*) url=$arg ;; esac; prev=$arg; done
+out=${{@: -1}}
+[ {served!r} = missing ] && exit 22
+case "$url" in
+*.sha256:download*) echo "{"0" * 64 if served == "corrupt" else digest}  f" >"$out" ;;
+*) cp {str(payload)!r} "$out" ;;
+esac
+""")
+    curl.chmod(0o755)
+    script = (
+        'print_error() { echo "error: $*" >&2; }\n'
+        'mn_sdk_release_file() { echo fallback >"$2"; }\n'
+        + install_function(source, "mn_gar_generic_file")
+        + install_function(source, "mn_fetch_motifs")
+        + f"mn_fetch_motifs v1.0.0 v0.1.1 {str(tmp_path / 'out')!r}\n"
+    )
+    result = run(
+        tmp_path, "bash", "-c", script, PATH=f"{tmp_path / 'bin'}:{os.environ['PATH']}"
+    )
+    assert result.returncode == status, result.stderr
+    if status == 0:
+        expected = "fallback\n" if fallback else "catalog\n"
+        assert (tmp_path / "out").read_text() == expected
+    else:
+        assert "Invalid checksum for mn-motifs" in result.stderr

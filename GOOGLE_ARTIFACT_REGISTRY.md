@@ -8,7 +8,7 @@ anonymous-read; `setup_google_artifact_registry.sh` creates them.
 ## What is published, in which format
 
 Every artifact has its own version. A release uploads only the artifacts whose
-source changed (`scripts/release.sh changed`); each publisher plans by default
+source changed (`scripts/update.sh`); each publisher plans by default
 and changes the registry only with `--apply`.
 
 | Artifact                                                 | Source                            | Repository (format)               | Package                                 | Version                                       | Publisher                  | Consumer                            |
@@ -32,7 +32,7 @@ Conventions:
 
 - A generic package version is immutable. Each file `F` ships with `F.sha256`;
   publishers upload with `--skip-existing`, then download every file again and
-  compare bytes (`scripts/release/generic.sh`).
+  compare bytes (`scripts/release/generic-packages.sh`).
 - `components.json` is the skill manifest: name, type, version and sha256 of
   every component. The publisher refuses a file whose digest or WebAssembly
   component header does not match it.
@@ -47,7 +47,7 @@ Conventions:
 
 ## Client WebAssembly components
 
-`scripts/publish.sh clients --version vX.Y.Z --apply` verifies the component identities before upload and reads the published files back. `install.sh --no-runtime` consumes these releases directly.
+`scripts/publish/publish-component.sh clients --version vX.Y.Z --apply` verifies the component identities before upload and reads the published files back. `install.sh --no-runtime` consumes these releases directly.
 
 Tagged releases cache the original build by version and the three source trees before uploading.
 The changed-component publisher retains it with the release plan. To retry from another
@@ -142,7 +142,7 @@ prints stale package names that would be deleted. It does not upload or delete.
 
 ```bash
 PATH="$HOME/google-cloud-sdk/bin:$PATH" \
-./scripts/publish.sh python \
+./scripts/publish/publish-component.sh python \
   --project mirrorneuron-public-packages \
   --location us-central1 \
   --repository agent-skills
@@ -167,7 +167,7 @@ package names that are not present in the local package index.
 
 ```bash
 PATH="$HOME/google-cloud-sdk/bin:$PATH" \
-./scripts/publish.sh python \
+./scripts/publish/publish-component.sh python \
   --apply \
   --project mirrorneuron-public-packages \
   --location us-central1 \
@@ -192,8 +192,8 @@ The Web UI publisher runs `npm ci` and `npm run build` in the local
 uses npmjs for its public build dependencies. Binary installation downloads only the resulting self-contained MirrorNeuron package from GAR.
 
 ```bash
-./scripts/publish.sh web-ui --version v1.2.30
-./scripts/publish.sh web-ui --apply --version v1.2.30
+./scripts/publish/publish-component.sh web-ui --version v1.2.30
+./scripts/publish/publish-component.sh web-ui --apply --version v1.2.30
 ```
 
 Apply mode authenticates with a short-lived `gcloud auth print-access-token`
@@ -209,13 +209,13 @@ Membrane runtime publishing uses the same public GAR project:
 The dedicated publisher is:
 
 ```bash
-./scripts/publish.sh membrane --version v1.2.8
+./scripts/publish/publish-component.sh membrane --version v1.2.8
 ```
 
 Dry run is the default. To publish:
 
 ```bash
-./scripts/publish.sh membrane \
+./scripts/publish/publish-component.sh membrane \
   --apply \
   --version v1.2.8
 ```
@@ -235,7 +235,7 @@ If GitHub release assets were already built, upload those instead of building a
 local host-only Rust archive:
 
 ```bash
-./scripts/publish.sh membrane \
+./scripts/publish/publish-component.sh membrane \
   --apply \
   --version v1.2.8 \
   --binary-artifacts-dir /path/to/membrane-release-assets
@@ -249,7 +249,7 @@ To publish only the runtime image with Podman instead of Docker:
 
 ```bash
 gcloud auth login
-./scripts/publish-membrane.sh --apply
+./scripts/publish/membrane-podman.sh --apply
 ```
 
 It publishes the installer's pinned version for `linux/amd64` and `linux/arm64`,
@@ -262,7 +262,7 @@ The Core runtime image is published locally from the exact requested Core Git
 tag:
 
 ```bash
-./scripts/publish.sh core \
+./scripts/publish/publish-component.sh core \
   --apply \
   --version v1.2.30
 ```
@@ -284,7 +284,7 @@ Otterdesk desktop app packages can be published manually to the same public GAR
 project without GitHub Actions:
 
 ```bash
-./scripts/publish.sh otterdesk \
+./scripts/publish/publish-component.sh otterdesk \
   --apply \
   --version v1.2.8
 ```
@@ -301,7 +301,7 @@ cd ../otterdesk-desktop-app
 npm run build
 npm run dist:mac:all
 cd ../mn-deploy
-./scripts/publish.sh otterdesk --apply --version v1.2.8
+./scripts/publish/publish-component.sh otterdesk --apply --version v1.2.8
 ```
 
 Download a file through GAR:
@@ -394,7 +394,7 @@ If publishing fails with:
 ERROR UnsupportedConfiguration: ... does not have support for the following features: --skip-existing
 ```
 
-make sure `scripts/publish.sh python` does not pass
+make sure `scripts/publish/publish-component.sh python` does not pass
 `--skip-existing` to `twine upload`.
 
 If anonymous `/simple/` returns `404` before publishing, that can simply mean

@@ -8,7 +8,7 @@ import tarfile
 
 import pytest
 
-PREPARE = Path(__file__).resolve().parents[1] / "scripts/preapare_dev.sh"
+PREPARE = Path(__file__).resolve().parents[1] / "scripts/dev/prepare-dev-toolchain.sh"
 
 
 @pytest.mark.parametrize(

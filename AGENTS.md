@@ -14,22 +14,26 @@ installation or cleanup.
 
 - `install.sh`: standalone end-user installer for released artifacts.
 - `install_dev.sh`: local and GitHub source installations.
-- `scripts/preapare_dev.sh`: developer WASI toolchain setup.
+- `scripts/dev/prepare-dev-toolchain.sh`: developer WASI toolchain setup.
 - `uninstall.sh`: runtime and installed-component removal.
 - `server.sh`: installed local service lifecycle.
-- `setup.sh` prepares the local environment. `scripts/prepare_cluster.sh` is a cluster test helper.
+- `setup.sh` prepares the local environment. `scripts/dev/prepare-test-cluster.sh` is a cluster test helper.
 - `docker-compose.yml`: current runtime service template.
 - `install_support/<version>/`: immutable release snapshots consumed by
   versioned/URL installs.
 - `package-index/python-packages.toml`: published Python package inventory.
 - `save_install_support.sh`: creates versioned support snapshots.
-- `scripts/release.sh` runs full or component releases and runtime checks.
-- `scripts/publish.sh` selects a GAR publisher under `scripts/publish/`.
-- `scripts/artifacts.sh` builds clients and handles release tags and ZIPs.
+- `scripts/` holds only the two entry points: `release.sh` (full release and
+  runtime checks) and `update.sh` (update-only release, `--plan` then `--apply`).
+  Everything else lives in subfolders: `publish/` (one publisher per kind plus
+  `publish-component.sh`), `release/` (shared shell libraries and
+  `client-artifacts.sh`), `lib/` (Python release helpers) and `dev/` (developer
+  and operations tools).
+- `scripts/publish/publish-component.sh` selects a GAR publisher under `scripts/publish/`.
+- `scripts/release/client-artifacts.sh` builds clients and handles release tags and ZIPs.
 - The Core, Membrane and Otterdesk publishers share command execution and
   registry operations in `scripts/release/`. Core and Membrane also share
   multi-architecture build support there.
-- `scripts/`: validation, release packaging, and explicit state cleanup helpers.
 - `tests/`: offline regression tests for installers, release tools, and runtime containers.
 - `tests/shell/` exercises install detection and workspace Git synchronization.
 

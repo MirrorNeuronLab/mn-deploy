@@ -19,14 +19,14 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 
 def module(name):
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / name)
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / "lib" / name)
     loaded = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(loaded)
     return loaded
 
 
-repair = module("update-changed-components.py")
-indexer = module("prepare-python-package-index.py")
+repair = module("release-changed-components.py")
+indexer = module("python-package-index.py")
 
 
 def git(repo, *args):
@@ -626,7 +626,7 @@ def test_failed_upload_keeps_installer_and_source_versions_unmodified(
         sys,
         "argv",
         [
-            "update-changed-components.py",
+            "release-changed-components.py",
             "--apply",
             "--only",
             "python",
@@ -762,7 +762,7 @@ def test_apply_pushes_only_release_files_and_resumes_before_cleanup(
     monkeypatch.setattr(repair, "publish_python", lambda *args: events.append("python"))
     monkeypatch.setattr(repair, "publish_component", fake_component)
     argv = [
-        "update-changed-components.py",
+        "release-changed-components.py",
         "--apply",
         "--only",
         "python",

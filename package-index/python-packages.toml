@@ -334,8 +334,8 @@ installer_groups = []
 binary_default = false
 
 # mn-sdk ships as one versioned set: this wheel (here) and its native host
-# binaries (GAR generic mn-sdk). auto_version = false keeps the release from
-# bumping only the wheel; bump python/pyproject.toml and rust/Cargo.toml together.
+# binaries (GAR generic mn-sdk). A changed release bumps both together: the
+# update script writes python/pyproject.toml and rust/Cargo.toml (+ Cargo.lock).
 [[packages]]
 name = "mn-sdk"
 path = "mn-sdk/python"
@@ -343,7 +343,6 @@ publish_group = "sdk"
 version = "0.1.1"
 installer_groups = ["runtime"]
 binary_default = true
-auto_version = false
 source_hash = "v2:2933a29ce3da5c419dda658c838de99727ab4e683c2683284040339eeebf19e0"
 
 [[packages]]

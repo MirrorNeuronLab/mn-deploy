@@ -6,8 +6,8 @@
 # to its own generic package (publish.sh motifs).
 set -euo pipefail
 scripts=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=../release/commands.sh
-source "$scripts/release/commands.sh"
+# shellcheck source=../release/common.sh
+source "$scripts/release/common.sh"
 version=""
 project=${MN_GAR_PROJECT:-mirrorneuron-public-packages}
 location=${MN_GAR_LOCATION:-us-central1}
@@ -16,7 +16,7 @@ artifacts=""
 output=""
 apply=false
 usage() {
-  echo "Usage: scripts/publish.sh sdk --version vX.Y.Z [--project P] [--location L] [--repository R] [--artifacts DIR | --output DIR] [--apply]"
+  echo "Usage: scripts/publish/publish-component.sh sdk --version vX.Y.Z [--project P] [--location L] [--repository R] [--artifacts DIR | --output DIR] [--apply]"
   echo "Builds from the sibling mn-sdk checkout unless --artifacts names a built release."
   echo "--output DIR builds the release into DIR without uploading."
 }
@@ -52,7 +52,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 version="v${version#v}"
-"$scripts/artifacts.sh" tag "$version" >/dev/null
+"$scripts/release/client-artifacts.sh" tag "$version" >/dev/null
 targets=(aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu)
 commands=(mn-sdk mn-runtime mn-native-sdk-grpc)
 files=()
@@ -69,7 +69,8 @@ trap 'rm -rf "$stage"' EXIT
 
 build_release() {
   local out=$1 target command rust_version declared
-  if [ -n "$(git -C "$sdk" status --porcelain)" ]; then
+  # A staged release source (git archive with its version files set) has no .git.
+  if [ -e "$sdk/.git" ] && [ -n "$(git -C "$sdk" status --porcelain)" ]; then
     echo "Commit or stash changes in $sdk before publishing." >&2
     exit 1
   fi

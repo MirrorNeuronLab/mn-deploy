@@ -2,8 +2,8 @@
 # Publish only the portable clients. Verify downloaded bytes on every invocation, including retries.
 set -euo pipefail
 scripts=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=../release/commands.sh
-source "$scripts/release/commands.sh"
+# shellcheck source=../release/common.sh
+source "$scripts/release/common.sh"
 version=""
 project=${MN_GAR_PROJECT:-mirrorneuron-public-packages}
 location=${MN_GAR_LOCATION:-us-central1}
@@ -12,7 +12,7 @@ artifacts=""
 apply=false
 from_tag=false
 usage() {
-  echo "Usage: scripts/publish.sh clients --version vX.Y.Z [--project P] [--location L] [--repository R] [--from-tag | --artifacts DIR] [--apply]"
+  echo "Usage: scripts/publish/publish-component.sh clients --version vX.Y.Z [--project P] [--location L] [--repository R] [--from-tag | --artifacts DIR] [--apply]"
 }
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -49,7 +49,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 version="v${version#v}"
-"$scripts/artifacts.sh" tag "$version" >/dev/null
+"$scripts/release/client-artifacts.sh" tag "$version" >/dev/null
 if [ "$from_tag" = true ] && [ -n "$artifacts" ]; then
   echo "--from-tag and --artifacts are mutually exclusive" >&2
   exit 2
@@ -86,7 +86,7 @@ if [ -z "$artifacts" ] && [ -n "$cache" ]; then
       mkdir -p "$(dirname "$cache")"
       build=$(mktemp -d "$(dirname "$cache")/.build.XXXXXXXX")
       trap 'rm -rf "$build"' EXIT
-      MN_CLIENT_RELEASE_VERSION="${version#v}" "$scripts/artifacts.sh" clients "$build/artifacts" --wasm-only
+      MN_CLIENT_RELEASE_VERSION="${version#v}" "$scripts/release/client-artifacts.sh" clients "$build/artifacts" --wasm-only
       # Preserve the original bytes across partial uploads and concurrent retries.
       python3 - "$build/artifacts" "$cache" <<'PY_CACHE'
 import errno, os, sys
@@ -101,7 +101,7 @@ PY_CACHE
   artifacts=$cache
 elif [ -z "$artifacts" ]; then
   artifacts="$stage/build"
-  MN_CLIENT_RELEASE_VERSION="${version#v}" "$scripts/artifacts.sh" clients "$artifacts" --wasm-only
+  MN_CLIENT_RELEASE_VERSION="${version#v}" "$scripts/release/client-artifacts.sh" clients "$artifacts" --wasm-only
 fi
 engine=${MN_WASMTIME_BIN:-wasmtime}
 gcloud=${MN_GCLOUD_BIN:-gcloud}

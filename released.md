@@ -276,3 +276,22 @@ requires separate approval.
   (mn-python-sdk, mn-agents, Membrane Python, retired skills). Install support
   snapshots before v2.0.0 that name them will no longer install.
 - install.sh falls back to the earlier locations until each new package exists.
+
+## Release tooling: scripts layout and mn-sdk auto-versioning
+
+- `scripts/` now holds only `release.sh` and `update.sh` (the update-only
+  release, `--plan` then `--apply`; `release.sh changed` still works). Other
+  scripts moved and were renamed: `publish/publish-component.sh`,
+  `release/client-artifacts.sh`, `release/common.sh`,
+  `release/generic-packages.sh`, `release/multiarch-images.sh`,
+  `release/artifact-registry.sh`, `lib/*.py` (e.g.
+  `lib/release-changed-components.py`, `lib/python-package-index.py`), and
+  `dev/prepare-dev-toolchain.sh`, `dev/prepare-test-cluster.sh`,
+  `dev/clear-runtime-redis.sh`, `dev/format-pending-changes.py`.
+  `publish-membrane.sh` became `publish/membrane-podman.sh`; the one-line
+  `publish_python_packages_to_google_artifact_registry.sh` wrapper was removed.
+- mn-sdk now gets the next patch version automatically when it changes; its
+  wheel and native binaries are published together at that version.
+- install.sh downloads `mn-web-ui-server` only from GAR (no GitHub Releases
+  fallback), and a GAR file that fails its checksum now stops the install
+  instead of falling back to another source.

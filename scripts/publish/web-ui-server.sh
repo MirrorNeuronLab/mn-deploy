@@ -4,10 +4,10 @@
 # It is versioned with mn-api, whose crate holds the binary.
 set -euo pipefail
 scripts=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=../release/commands.sh
-source "$scripts/release/commands.sh"
-# shellcheck source=../release/generic.sh
-source "$scripts/release/generic.sh"
+# shellcheck source=../release/common.sh
+source "$scripts/release/common.sh"
+# shellcheck source=../release/generic-packages.sh
+source "$scripts/release/generic-packages.sh"
 version=""
 project=${MN_GAR_PROJECT:-mirrorneuron-public-packages}
 location=${MN_GAR_LOCATION:-us-central1}
@@ -17,7 +17,7 @@ output=""
 source_root=""
 apply=false
 usage() {
-  echo "Usage: scripts/publish.sh web-ui-server --version vX.Y.Z [--project P] [--location L] [--repository R] [--source-root DIR] [--artifacts DIR | --output DIR] [--apply]"
+  echo "Usage: scripts/publish/publish-component.sh web-ui-server --version vX.Y.Z [--project P] [--location L] [--repository R] [--source-root DIR] [--artifacts DIR | --output DIR] [--apply]"
   echo "Builds mn-api (with its mn-client-support path dependency) at tag vX.Y.Z unless --artifacts names a built release."
   echo "--source-root DIR builds from extracted mn-api and mn-client-support trees in DIR instead (update-only releases)."
   echo "--output DIR builds the release into DIR without uploading."
@@ -55,7 +55,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 version="v${version#v}"
-"$scripts/artifacts.sh" tag "$version" >/dev/null
+"$scripts/release/client-artifacts.sh" tag "$version" >/dev/null
 targets=(aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu)
 for target in "${targets[@]}"; do
   printf '%s\n' "$location/$project/$repository/mn-web-ui-server@$version/mn-web-ui-server-$target"

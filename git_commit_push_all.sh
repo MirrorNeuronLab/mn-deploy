@@ -220,7 +220,7 @@ for dir in "$TARGET_DIR"/*/; do
     sync_branch_before_commit "$BRANCH"
 
     if ((${#FORMAT_HOOKS[@]})); then
-      uvx --from pre-commit==4.5.1 python "$SCRIPT_DIR/scripts/format-pending.py" "refs/remotes/origin/$BRANCH" "${FORMAT_HOOKS[@]}"
+      uvx --from pre-commit==4.5.1 python "$SCRIPT_DIR/scripts/dev/format-pending-changes.py" "refs/remotes/origin/$BRANCH" "${FORMAT_HOOKS[@]}"
     fi
 
     # Check if there are changes

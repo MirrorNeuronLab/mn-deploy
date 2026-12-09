@@ -40,13 +40,13 @@ This specification applies only to deployment assets in this repository.
 
 - `install.sh` installs or updates released packages.
 - `install_dev.sh` builds from local checkouts or GitHub sources.
-- `scripts/preapare_dev.sh` prepares Podman and the source-build WASI toolchain. Its stdout is the SDK directory. `--wasi-only` prepares the toolchain for client builds. `--wasi-path` checks existing tools read-only and prints the SDK directory.
+- `scripts/dev/prepare-dev-toolchain.sh` prepares Podman and the source-build WASI toolchain. Its stdout is the SDK directory. `--wasi-only` prepares the toolchain for client builds. `--wasi-path` checks existing tools read-only and prints the SDK directory.
 - `uninstall.sh`: remove installed MirrorNeuron components and selected state.
 - `server.sh`: start, stop, and inspect installed services.
-- `scripts/prepare_cluster.sh` can override a runtime endpoint for cluster tests.
+- `scripts/dev/prepare-test-cluster.sh` can override a runtime endpoint for cluster tests.
 - `save_install_support.sh`: snapshot release support under a version.
-- `scripts/publish.sh COMPONENT` publishes a selected component to GAR.
-- `scripts/artifacts.sh` builds client artifacts and validates release tags and archives.
+- `scripts/publish/publish-component.sh COMPONENT` publishes a selected component to GAR.
+- `scripts/release/client-artifacts.sh` builds client artifacts and validates release tags and archives.
 
 Flags shown by each script's `--help` are the exact command contract.
 
@@ -216,7 +216,7 @@ are separate settings; historical support snapshots retain their released defaul
 
 ## Safety and Security
 
-`scripts/release.sh changed` is an explicit component repair flow.
+`scripts/update.sh` (also `scripts/release.sh changed`) is an explicit component repair flow.
 Its default local preview is read-only. Apply advances changed Python/npm
 versions, keeps Core and the aggregate installer version fixed, and repairs
 changed Docker images under their current tags in a mutable-tag repository.
@@ -495,7 +495,7 @@ upstream connections. Established WebSockets stay open after the handshake.
 
 ## Native computer-use app releases
 
-`scripts/publish.sh computer-use` plans by default;
+`scripts/publish/publish-component.sh computer-use` plans by default;
 `--apply` builds, Developer ID signs, notarizes, staples and publishes macOS arm64
 and x86_64 ZIPs to public `mirrorneuron-binaries/mn-computer-use` in GAR. The native
 app version plus the SHA-256 of bundled Swift/plist sources identifies an immutable
@@ -504,7 +504,7 @@ must match and are verified through anonymous HTTPS downloads. Unchanged release
 are verified and reused. The tool never changes repository IAM or overwrites files.
 
 `release.sh all` runs the `computer-use` phase before Python publication;
-`update-changed-components.py` also publishes/verifies native artifacts before a
+`release-changed-components.py` also publishes/verifies native artifacts before a
 changed computer-use skill wheel. New builds require macOS with Xcode Command Line
 Tools, a Developer ID Application identity for team `983M79B224`, and either
 `MN_NOTARY_KEYCHAIN_PROFILE`, `KEY`/`KEY_ID`/`ISSUER`, or

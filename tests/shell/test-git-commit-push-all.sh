@@ -31,8 +31,8 @@ git --git-dir="$REMOTE" symbolic-ref HEAD refs/heads/main
 
 mkdir -p "$WORKSPACE" "$HELPER_DIR"
 cp "$REPO_DIR/git_commit_push_all.sh" "$HELPER_DIR/git_commit_push_all.sh"
-mkdir -p "$HELPER_DIR/scripts"
-cp "$REPO_DIR/scripts/format-pending.py" "$HELPER_DIR/scripts/"
+mkdir -p "$HELPER_DIR/scripts/dev"
+cp "$REPO_DIR/scripts/dev/format-pending-changes.py" "$HELPER_DIR/scripts/dev/"
 git clone "$REMOTE" "$TARGET" >/dev/null
 git -C "$TARGET" config user.name "mn-deploy test"
 git -C "$TARGET" config user.email "mn-deploy-test@example.invalid"
@@ -101,7 +101,7 @@ test "$1" = "--from"
 test "$2" = "pre-commit==4.5.1"
 test "$3" = "python"
 test -f "$4"
-test "${4##*/}" = "format-pending.py"
+test "${4##*/}" = "format-pending-changes.py"
 test "$5" = "refs/remotes/origin/main"
 shift 5
 printf '%s\n' "$*" >>"$UVX_LOG"

@@ -23,7 +23,7 @@ PRUNE="Y"
 
 usage() {
   cat <<EOF
-Usage: ./scripts/publish.sh python [options]
+Usage: ./scripts/publish/publish-component.sh python [options]
 
 Build indexed MirrorNeuron Python packages, generate a local simple index, and
 sync package names to Google Artifact Registry.
@@ -264,13 +264,13 @@ for line in package_rows.read_text().splitlines():
 PY
 sort -u "$INDEXED_NAMES" -o "$INDEXED_NAMES"
 
-"$PYTHON_BIN" "${SCRIPT_DIR}/prepare-python-package-index.py" \
+"$PYTHON_BIN" "${SCRIPT_DIR}/lib/python-package-index.py" \
   "$INDEX_FILE" "$WORKSPACE_ROOT" unused --verify-source --verify-dependencies
 
 # Backends rewrite egg-info and build trees, including files tracked by some
 # repositories. Build in owned temporary sources so retries keep main clean.
 BUILD_WORKSPACE="$(mktemp -d "${TMPDIR:-/tmp}/mn-python-build.XXXXXX")"
-"$PYTHON_BIN" "${SCRIPT_DIR}/stage-python-release-sources.py" "$PACKAGE_ROWS" "$BUILD_WORKSPACE"
+"$PYTHON_BIN" "${SCRIPT_DIR}/lib/stage-python-sources.py" "$PACKAGE_ROWS" "$BUILD_WORKSPACE"
 
 echo "Building indexed Python packages from $INDEX_FILE."
 rm -rf "$DIST_DIR" "$LOCAL_INDEX_DIR"
@@ -302,7 +302,7 @@ echo "Checking distributions."
 "$PYTHON_BIN" -m twine check "$DIST_DIR"/*
 
 echo "Checking release dependency compatibility (including blueprint extras)."
-"$PYTHON_BIN" "${SCRIPT_DIR}/validate-python-release.py" "$INDEX_FILE" "$DIST_DIR"
+"$PYTHON_BIN" "${SCRIPT_DIR}/lib/validate-python-dists.py" "$INDEX_FILE" "$DIST_DIR"
 
 echo "Indexing local distribution files."
 "$PYTHON_BIN" - "$INDEX_FILE" "$DIST_DIR" >"$LOCAL_ARTIFACTS" <<'PY'

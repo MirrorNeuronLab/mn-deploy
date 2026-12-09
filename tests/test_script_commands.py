@@ -23,7 +23,10 @@ def run(cwd, *args, **env):
     )
 
 
-@pytest.mark.parametrize("script", ["release.sh", "publish.sh", "artifacts.sh"])
+@pytest.mark.parametrize(
+    "script",
+    ["release.sh", "publish/publish-component.sh", "release/client-artifacts.sh"],
+)
 def test_command_requires_an_explicit_action(script, tmp_path):
     entry = SCRIPTS / script
     help_result = run(tmp_path, entry, "--help")
@@ -39,15 +42,16 @@ def test_command_requires_an_explicit_action(script, tmp_path):
     [
         ("release.sh", "all", "--resume-from"),
         ("release.sh", "changed", "--publish-scripts"),
+        ("update.sh", "--help", "--publish-scripts"),
         ("release.sh", "check-runtime", "--two-runtimes"),
-        ("publish.sh", "clients", "--from-tag"),
-        ("publish.sh", "core", "--core-dir"),
-        ("publish.sh", "membrane", "--skip-binary"),
-        ("publish.sh", "otterdesk", "--otterdesk-dir"),
-        ("publish.sh", "python", "--no-prune"),
-        ("publish.sh", "web-ui", "--web-ui-dir"),
-        ("publish.sh", "dmr", "--from-directory"),
-        ("publish.sh", "computer-use", "--skills-dir"),
+        ("publish/publish-component.sh", "clients", "--from-tag"),
+        ("publish/publish-component.sh", "core", "--core-dir"),
+        ("publish/publish-component.sh", "membrane", "--skip-binary"),
+        ("publish/publish-component.sh", "otterdesk", "--otterdesk-dir"),
+        ("publish/publish-component.sh", "python", "--no-prune"),
+        ("publish/publish-component.sh", "web-ui", "--web-ui-dir"),
+        ("publish/publish-component.sh", "dmr", "--from-directory"),
+        ("publish/publish-component.sh", "computer-use", "--skills-dir"),
     ],
 )
 def test_action_passes_options_to_its_own_handler(script, action, option, tmp_path):
@@ -57,7 +61,7 @@ def test_action_passes_options_to_its_own_handler(script, action, option, tmp_pa
 
 
 def test_membrane_podman_publisher_defaults_to_a_dry_run(tmp_path):
-    result = run(tmp_path, SCRIPTS / "publish-membrane.sh")
+    result = run(tmp_path, SCRIPTS / "publish/membrane-podman.sh")
     assert result.returncode == 0, result.stderr
     assert "membrane-context-engine" in result.stdout
     assert "Dry run only" in result.stdout
@@ -79,14 +83,14 @@ def test_membrane_cross_build_matches_the_engine_image():
             assert line in cross
 
 
-def test_registry_setup_example_reaches_python_publisher(tmp_path):
-    old_path = SCRIPTS / "publish_python_packages_to_google_artifact_registry.sh"
+def test_registry_setup_example_reaches_python_publisher():
     setup = (SCRIPTS.parent / "setup_google_artifact_registry.sh").read_text()
-    assert f"./scripts/{old_path.name} --apply" in setup
-    example = run(tmp_path, old_path, "--help")
-    canonical = run(tmp_path, SCRIPTS / "publish.sh", "python", "--help")
-    assert example.returncode == canonical.returncode == 0
-    assert example.stdout == canonical.stdout
+    assert "./scripts/publish/publish-component.sh python --apply" in setup
+
+
+def test_scripts_folder_keeps_only_the_two_entry_points():
+    entries = sorted(p.name for p in SCRIPTS.iterdir() if p.is_file())
+    assert entries == ["release.sh", "update.sh"]
 
 
 def test_tag_writes_ci_outputs_after_validation(tmp_path):
@@ -97,7 +101,7 @@ def test_tag_writes_ci_outputs_after_validation(tmp_path):
         GITHUB_ENV=str(envfile),
         GITHUB_REF_NAME="v1.2.3-rc.1",
     )
-    result = run(tmp_path, SCRIPTS / "artifacts.sh", "tag", **env)
+    result = run(tmp_path, SCRIPTS / "release/client-artifacts.sh", "tag", **env)
     assert result.returncode == 0, result.stderr
     assert output.read_text().splitlines() == [
         "tag_name=v1.2.3-rc.1",
@@ -110,7 +114,9 @@ def test_tag_writes_ci_outputs_after_validation(tmp_path):
         "IS_PRERELEASE=true",
     ]
     before = (output.read_bytes(), envfile.read_bytes())
-    assert run(tmp_path, SCRIPTS / "artifacts.sh", "tag", "v01.2.3", **env).returncode
+    assert run(
+        tmp_path, SCRIPTS / "release/client-artifacts.sh", "tag", "v01.2.3", **env
+    ).returncode
     assert before == (output.read_bytes(), envfile.read_bytes())
 
 
@@ -124,7 +130,7 @@ def test_archive_and_check_work_together_in_another_checkout(tmp_path):
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(["git", "add", "-f", "docs", "dist"], cwd=repo, check=True)
     output = tmp_path / "output with spaces"
-    command = [SCRIPTS / "artifacts.sh", "zip", "v1.2.3", output]
+    command = [SCRIPTS / "release/client-artifacts.sh", "zip", "v1.2.3", output]
     result = run(docs, *command)
     assert result.returncode == 0, result.stderr
     archive = Path(result.stdout.strip())
@@ -132,7 +138,7 @@ def test_archive_and_check_work_together_in_another_checkout(tmp_path):
     with zipfile.ZipFile(archive) as z:
         assert z.namelist() == ["sample-v1.2.3/docs/read me.txt"]
     assert run(docs, *command).returncode
-    check = [SCRIPTS / "artifacts.sh", "check"]
+    check = [SCRIPTS / "release/client-artifacts.sh", "check"]
     assert run(docs, *check, archive).returncode == 0
     with zipfile.ZipFile(archive, "a") as z:
         z.writestr("node_modules/unwanted", "")

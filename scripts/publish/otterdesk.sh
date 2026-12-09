@@ -6,10 +6,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOY_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORKSPACE_ROOT="$(cd "${DEPLOY_DIR}/.." && pwd)"
 
-# shellcheck source=../release/commands.sh
-source "$SCRIPT_DIR/release/commands.sh"
-# shellcheck source=../release/registry.sh
-source "$SCRIPT_DIR/release/registry.sh"
+# shellcheck source=../release/common.sh
+source "$SCRIPT_DIR/release/common.sh"
+# shellcheck source=../release/artifact-registry.sh
+source "$SCRIPT_DIR/release/artifact-registry.sh"
 
 PROJECT="${MN_GAR_PROJECT:-mirrorneuron-public-packages}"
 LOCATION="${MN_GAR_LOCATION:-us-central1}"
@@ -27,7 +27,7 @@ BUILD_ARTIFACTS="N"
 
 usage() {
   cat <<EOF
-Usage: ./scripts/publish.sh otterdesk [options]
+Usage: ./scripts/publish/publish-component.sh otterdesk [options]
 
 Publish public Otterdesk desktop application packages to Google Artifact
 Registry using the public MirrorNeuron package project.
@@ -64,9 +64,9 @@ Options:
   -h, --help                 Show this help.
 
 Examples:
-  ./scripts/publish.sh otterdesk --version v1.2.24
+  ./scripts/publish/publish-component.sh otterdesk --version v1.2.24
 
-  ./scripts/publish.sh otterdesk \\
+  ./scripts/publish/publish-component.sh otterdesk \\
     --apply \\
     --build \\
     --version v1.2.24
