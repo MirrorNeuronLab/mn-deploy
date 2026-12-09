@@ -34,7 +34,7 @@ clients | web-ui-server | sdk | motifs | skills-wasm | core | membrane | membran
   ;;
 dmr | computer-use)
   shift
-  # shellcheck source=release/common.sh
+  # shellcheck source=../release/common.sh
   source "$scripts/release/common.sh"
   python=$(release_python "$scripts/.." python3.12)
   export PYTHONDONTWRITEBYTECODE=1

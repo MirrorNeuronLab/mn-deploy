@@ -149,7 +149,7 @@ build_clients() (
     exit 2
   fi
   scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-  # shellcheck source=release/common.sh
+  # shellcheck source=common.sh
   source "$scripts/release/common.sh"
   root=${MN_CLIENT_SOURCE_ROOT:-$(cd "$scripts/../.." && pwd)}
   mkdir -p "$1"

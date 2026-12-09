@@ -6,9 +6,9 @@ set -euo pipefail
 scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 deploy=$(cd "$scripts/.." && pwd -P)
 
-# shellcheck source=release/common.sh
+# shellcheck source=../release/common.sh
 source "$scripts/release/common.sh"
-# shellcheck source=release/artifact-registry.sh
+# shellcheck source=../release/artifact-registry.sh
 source "$scripts/release/artifact-registry.sh"
 
 usage() {
