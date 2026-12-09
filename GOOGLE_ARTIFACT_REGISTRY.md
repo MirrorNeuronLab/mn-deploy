@@ -1,41 +1,66 @@
 # Google Artifact Registry Publishing
 
-This runbook publishes every package listed in
-`package-index/python-packages.toml` plus the self-contained Web UI package
-and runtime images to Google Artifact Registry (GAR). The index is the source
-of truth for publishable Python packages, including `mn-skills/*`, Membrane
-packages, and Synapse packages.
+One public GAR project, `mirrorneuron-public-packages` in `us-central1`, is the
+only source a production `install.sh` reads MirrorNeuron artifacts from. GAR
+keeps one format per repository, so the project has four. All are
+anonymous-read; `setup_google_artifact_registry.sh` creates them.
 
-One GAR project is the sole release artifact authority. Python distributions,
-npm packages, Docker images, and generic release archives require separate
-format-specific repositories inside that project; GAR cannot mix those formats
-in one repository.
+## What is published, in which format
+
+Every artifact has its own version. A release uploads only the artifacts whose
+source changed (`scripts/release.sh changed`); each publisher plans by default
+and changes the registry only with `--apply`.
+
+| Artifact                                                 | Source                            | Repository (format)               | Package                                 | Version                                       | Publisher                  | Consumer                            |
+| -------------------------------------------------------- | --------------------------------- | --------------------------------- | --------------------------------------- | --------------------------------------------- | -------------------------- | ----------------------------------- |
+| Skill wheels `mirrorneuron-*-skill`                      | mn-skills                         | `agent-skills` (python)           | per package                             | independent patch bumps in the index          | `publish.sh python`        | runtime, on demand                  |
+| `mn-sdk` wheel, `mn-sdk-ext-local-tracing`               | mn-sdk/python                     | `agent-skills` (python)           | `mn-sdk`, …                             | mn-sdk's own version (`auto_version = false`) | `publish.sh python`        | install.sh (`pip download`)         |
+| `mn.wasm`, `mn-api.wasm`, `mn-client-support.wasm`       | mn-cli, mn-api, mn-client-support | `mirrorneuron-binaries` (generic) | `mn-cli`, `mn-api`, `mn-client-support` | client version                                | `publish.sh clients`       | install.sh                          |
+| `mn-web-ui-server-<target>` (4 targets)                  | mn-api                            | `mirrorneuron-binaries` (generic) | `mn-web-ui-server`                      | API version                                   | `publish.sh web-ui-server` | install.sh                          |
+| `mn-sdk`, `mn-runtime`, `mn-native-sdk-grpc` × 4 targets | mn-sdk/rust                       | `mirrorneuron-binaries` (generic) | `mn-sdk`                                | mn-sdk's own version                          | `publish.sh sdk`           | install.sh                          |
+| `mn-motifs.tar.gz`                                       | mn-motifs                         | `mirrorneuron-binaries` (generic) | `mn-motifs`                             | own version                                   | `publish.sh motifs`        | install.sh                          |
+| `<skill>.wasm` + `components.json`                       | mn-skills                         | `mirrorneuron-binaries` (generic) | `mn-skills-wasm`                        | own version                                   | `publish.sh skills-wasm`   | runtime (`MN_SKILLS_WASM_BASE_URL`) |
+| Membrane native archives                                 | Membrane                          | `mirrorneuron-binaries` (generic) | `membrane`                              | Membrane version                              | `publish.sh membrane`      | not used by install.sh              |
+| Web UI static package                                    | mn-web-ui                         | `mirrorneuron-npm` (npm)          | `mirrorneuron-web-ui`                   | Web UI version                                | `publish.sh web-ui`        | install.sh                          |
+| `mirror-neuron-core` (amd64, arm64)                      | MirrorNeuron                      | `mirrorneuron-runtime` (docker)   | `mirror-neuron-core`                    | `vX.Y.Z`, `X.Y.Z`, `latest`                   | `publish.sh core`          | install.sh (Podman)                 |
+| `membrane-context-engine` (amd64, arm64)                 | Membrane                          | `mirrorneuron-runtime` (docker)   | `membrane-context-engine`               | `vX.Y.Z`, `X.Y.Z`, `latest`                   | `publish.sh membrane`      | install.sh (Podman)                 |
+
+Not published: the LiteLLM proxy variant (Compose reuses the Core image) and
+the NVIDIA OCR/transcribe skill runtime images.
+
+Conventions:
+
+- A generic package version is immutable. Each file `F` ships with `F.sha256`;
+  publishers upload with `--skip-existing`, then download every file again and
+  compare bytes (`scripts/release/generic.sh`).
+- `components.json` is the skill manifest: name, type, version and sha256 of
+  every component. The publisher refuses a file whose digest or WebAssembly
+  component header does not match it.
+- mn-sdk ships its wheel and its native binaries at one version. Bump
+  `mn-sdk/python/pyproject.toml` and `mn-sdk/rust/Cargo.toml` together; the
+  release tooling never bumps them and skips mn-sdk, with a warning, when its
+  sources changed without a bump.
+- install.sh pins each artifact (`MN_DEFAULT_*_VERSION`). For artifacts that
+  predate their GAR package it falls back to the earlier location: the GitHub
+  release asset for `mn-web-ui-server`, and the `mn-sdk` generic package for the
+  wheel and `mn-motifs.tar.gz`.
 
 ## Client WebAssembly components
 
-The generic repository `mirrorneuron-binaries` contains `mn-cli` (`mn.wasm`), `mn-api` (`mn-api.wasm`), and `mn-client-support` (`mn-client-support.wasm`). Each immutable `vMAJOR.MINOR.PATCH` version also carries a SHA-256 file. `scripts/publish.sh clients --version vX.Y.Z --apply` verifies the component identities before upload and reads the published files back. `install.sh --no-runtime` consumes these releases directly.
+`scripts/publish.sh clients --version vX.Y.Z --apply` verifies the component identities before upload and reads the published files back. `install.sh --no-runtime` consumes these releases directly.
 
 Tagged releases cache the original build by version and the three source trees before uploading.
 The changed-component publisher retains it with the release plan. To retry from another
 machine, pass the original Wasm files and checksums with `--artifacts DIR`. Another build of
 the same Rust source can produce different bytes.
 
-## Current Registry
+## Python repository pruning
 
-- Project: `mirrorneuron-public-packages`
-- Location: `us-central1`
-- `agent-skills` (Python): the publish and primary install repository for all indexed MirrorNeuron Python distributions:
-  `https://us-central1-python.pkg.dev/mirrorneuron-public-packages/agent-skills/simple/`
-- `mirrorneuron-npm` (npm): the publish and install repository for the self-contained Web UI package:
-  `https://us-central1-npm.pkg.dev/mirrorneuron-public-packages/mirrorneuron-npm/`
-- `mirrorneuron-runtime` (Docker): the public runtime-image repository. Core
-  and Membrane publish here as
-  `us-central1-docker.pkg.dev/mirrorneuron-public-packages/mirrorneuron-runtime/mirror-neuron-core:<tag>`
-  and
-  `us-central1-docker.pkg.dev/mirrorneuron-public-packages/mirrorneuron-runtime/membrane-context-engine:<tag>`.
-- `mirrorneuron-binaries` (Generic): public binary release archives.
-
-The binary installer downloads MirrorNeuron Python packages from `agent-skills` and resolves their public dependencies from PyPI. It pulls immutable Core and Membrane images from `mirrorneuron-runtime`. The Web UI service installs the self-contained MirrorNeuron package from `mirrorneuron-npm`; Web UI build dependencies continue to come from the public npm registry.
+`publish.sh python --apply` deletes GAR package names that are no longer in
+the index. The 2.0 index dropped the legacy `mn-python-sdk-*`, `mn-agents`,
+`mirrorneuron-cli`/`-api`/`-runtime`, Membrane Python and retired skill
+packages, so the first apply removes them; install support snapshots before
+v2.0.0 that name them no longer install. Pass `--no-prune` to keep them.
 
 ## Runtime Image Release Contract
 
@@ -125,7 +150,7 @@ PATH="$HOME/google-cloud-sdk/bin:$PATH" \
 
 Expected shape:
 
-- `Indexed packages: 33`
+- `Indexed packages: 39`
 - `Stale remote packages: 0` unless intentionally pruning
 - `dist/python-packages/` contains built wheels/sdists
 - `local-python-index/simple/` contains a local PEP 503-style index
@@ -294,19 +319,7 @@ gcloud artifacts generic download \
 
 ## Install From Public GAR
 
-Run `./install.sh --no-runtime --yes` to install the three Wasm clients from the version pinned in the installer. The SDK installs from the `mn-sdk` generic package in `mirrorneuron-binaries`; `./install.sh` downloads and verifies it.
-
-Binary installer example:
-
-```bash
-./install.sh --mode binary
-```
-
-Skip the indexed skill catalog:
-
-```bash
-./install.sh --mode binary --no-all-skills
-```
+Run `./install.sh --no-runtime --yes` to install the three Wasm clients from the version pinned in the installer. A full `./install.sh` also installs the mn-sdk binaries (generic `mn-sdk`), the mn-sdk wheel (`agent-skills` pip index), the motif catalog (generic `mn-motifs`), the web UI proxy (generic `mn-web-ui-server`), the Web UI package and the Core and Membrane images, each at its pinned version. It writes `MN_SKILLS_WASM_VERSION` and `MN_SKILLS_WASM_BASE_URL` for the runtime, which fetches skill components on demand.
 
 ## Package Index Fields
 
@@ -314,16 +327,17 @@ Each entry in `package-index/python-packages.toml` has:
 
 - `name`: package name uploaded to GAR
 - `path`: package directory relative to the `mirror-neuron-set` workspace root
-- `publish_group`: coarse release grouping, such as `runtime`, `skill`,
-  `membrane`, or `synapse`
+- `publish_group`: coarse release grouping, such as `skill`, `skills` or `sdk`
 - `installer_groups`: groups consumed by `install.sh --mode binary`
 - `default_extras`: optional extras installed by default for a group
 - `binary_default`: whether the package is part of the default binary runtime
 - `build_formats`: optional list of build artifacts, defaulting to
   `["sdist", "wheel"]`
+- `auto_version`: `false` when the owning project sets the version itself
+  (mn-sdk); releases then never bump it
+- `source_hash`: fingerprint of the tracked sources at the indexed version
 
-Membrane no longer publishes Python packages; the released
-`mirrorneuron-membrane-python-sdk` wheels stay in the registry for mn-python-sdk.
+Membrane no longer publishes Python packages.
 
 ## Public Read-Only IAM
 
@@ -382,19 +396,6 @@ ERROR UnsupportedConfiguration: ... does not have support for the following feat
 
 make sure `scripts/publish.sh python` does not pass
 `--skip-existing` to `twine upload`.
-
-If publishing fails with:
-
-```text
-AttributeError: module 'mn_build_backend' has no attribute 'build_sdist'
-```
-
-make sure the Membrane SDK entry in `package-index/python-packages.toml` still
-has:
-
-```toml
-build_formats = ["wheel"]
-```
 
 If anonymous `/simple/` returns `404` before publishing, that can simply mean
 the repository is empty. After publishing, package pages should be visible to

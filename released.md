@@ -264,3 +264,15 @@ requires separate approval.
 | `mirrorneuron_python_sdk-1.4.1-py3-none-any.whl`          | `91bd42e833094f00eb61b705b81f4f616cd36a943ffb22e109abed061fb29441` |
 | `mirrorneuron_api-1.3.64-py3-none-any.whl`                | `1fddcbd531478bc99e9f05719d2ef0ecfa429dbb29549378adae468a0ae2a10c` |
 | `mirrorneuron_cli-1.3.65-py3-none-any.whl`                | `870b8dcc5d720bac3da6b5ca61d4f95f9cc853bf7df494a071fb1b38db7aa100` |
+
+## GAR artifact layout -- 2026-12-08 (not yet published)
+
+- New generic packages in `mirrorneuron-binaries`: `mn-web-ui-server` (replaces
+  the GitHub release asset), `mn-motifs` (moved out of `mn-sdk`) and
+  `mn-skills-wasm` (skill WIT components with `components.json`).
+- The mn-sdk wheel moves from the `mn-sdk` generic package to the public
+  `agent-skills` pip index; its native binaries stay in generic `mn-sdk`.
+- The next `publish.sh python --apply` prunes the legacy Python package names
+  (mn-python-sdk, mn-agents, Membrane Python, retired skills). Install support
+  snapshots before v2.0.0 that name them will no longer install.
+- install.sh falls back to the earlier locations until each new package exists.

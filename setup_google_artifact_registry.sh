@@ -7,6 +7,8 @@ PROJECT="${MN_GAR_PROJECT:-}"
 LOCATION="${MN_GAR_LOCATION:-us-central1}"
 REPOSITORY="${MN_GAR_REPOSITORY:-agent-skills}"
 NPM_REPOSITORY="${MN_GAR_NPM_REPOSITORY:-mirrorneuron-npm}"
+GENERIC_REPOSITORY="${MN_GAR_GENERIC_REPOSITORY:-mirrorneuron-binaries}"
+DOCKER_REPOSITORY="${MN_GAR_DOCKER_REPOSITORY:-mirrorneuron-runtime}"
 VENV_DIR="${MN_GAR_PUBLISH_VENV:-${SCRIPT_DIR}/.venv-gar-publish}"
 PYTHON_BIN="${MN_GAR_SETUP_PYTHON:-python3}"
 
@@ -21,6 +23,8 @@ Options:
   --location LOCATION     GAR location. Env: MN_GAR_LOCATION. Default: us-central1.
   --repository NAME       GAR Python repository. Default: agent-skills.
   --npm-repository NAME   GAR npm repository. Default: mirrorneuron-npm.
+  Generic and Docker repositories: env MN_GAR_GENERIC_REPOSITORY (mirrorneuron-binaries)
+  and MN_GAR_DOCKER_REPOSITORY (mirrorneuron-runtime).
   --venv PATH             Local publishing venv. Env: MN_GAR_PUBLISH_VENV.
   --python PATH           Python used to create the publishing venv.
   -h, --help              Show this help.
@@ -141,51 +145,41 @@ echo "Enabling Artifact Registry API for project ${PROJECT}."
 gcloud services enable artifactregistry.googleapis.com --project="$PROJECT"
 tab="$(printf '\t')"
 
-if gcloud artifacts repositories describe "$REPOSITORY" \
-  --project="$PROJECT" \
-  --location="$LOCATION" >/dev/null 2>&1; then
-  repository_shape="$(gcloud artifacts repositories describe "$REPOSITORY" --project="$PROJECT" --location="$LOCATION" --format="value(format,mode)")"
-  [ "$repository_shape" = "PYTHON${tab}STANDARD_REPOSITORY" ] || {
-    echo "Repository ${REPOSITORY} must be a standard Python repository; found ${repository_shape}." >&2
-    exit 1
-  }
-  echo "Artifact Registry Python repository ${REPOSITORY} already exists in ${LOCATION}."
-else
-  echo "Creating Python Artifact Registry repository ${REPOSITORY} in ${LOCATION}."
-  gcloud artifacts repositories create "$REPOSITORY" \
-    --repository-format=python \
+# Create (or check) one standard repository and grant public read access.
+ensure_public_repository() {
+  local name=$1 format=$2 description=$3 shape expected
+  expected="$(printf '%s' "$format" | tr '[:lower:]' '[:upper:]')${tab}STANDARD_REPOSITORY"
+  if gcloud artifacts repositories describe "$name" \
     --project="$PROJECT" \
-    --location="$LOCATION" \
-    --description="MirrorNeuron Python packages"
-fi
-
-if gcloud artifacts repositories describe "$NPM_REPOSITORY" \
-  --project="$PROJECT" \
-  --location="$LOCATION" >/dev/null 2>&1; then
-  repository_shape="$(gcloud artifacts repositories describe "$NPM_REPOSITORY" --project="$PROJECT" --location="$LOCATION" --format="value(format,mode)")"
-  [ "$repository_shape" = "NPM${tab}STANDARD_REPOSITORY" ] || {
-    echo "Repository ${NPM_REPOSITORY} must be a standard npm repository; found ${repository_shape}." >&2
-    exit 1
-  }
-  echo "Artifact Registry npm repository ${NPM_REPOSITORY} already exists in ${LOCATION}."
-else
-  echo "Creating npm Artifact Registry repository ${NPM_REPOSITORY} in ${LOCATION}."
-  gcloud artifacts repositories create "$NPM_REPOSITORY" \
-    --repository-format=npm \
-    --project="$PROJECT" \
-    --location="$LOCATION" \
-    --description="MirrorNeuron Web UI packages"
-fi
-
-for public_repository in "$REPOSITORY" "$NPM_REPOSITORY"; do
-  echo "Granting public read access to ${public_repository}."
-  gcloud artifacts repositories add-iam-policy-binding "$public_repository" \
+    --location="$LOCATION" >/dev/null 2>&1; then
+    shape="$(gcloud artifacts repositories describe "$name" --project="$PROJECT" --location="$LOCATION" --format="value(format,mode)")"
+    [ "$shape" = "$expected" ] || {
+      echo "Repository ${name} must be a standard ${format} repository; found ${shape}." >&2
+      exit 1
+    }
+    echo "Artifact Registry ${format} repository ${name} already exists in ${LOCATION}."
+  else
+    echo "Creating ${format} Artifact Registry repository ${name} in ${LOCATION}."
+    gcloud artifacts repositories create "$name" \
+      --repository-format="$format" \
+      --project="$PROJECT" \
+      --location="$LOCATION" \
+      --description="$description"
+  fi
+  echo "Granting public read access to ${name}."
+  gcloud artifacts repositories add-iam-policy-binding "$name" \
     --project="$PROJECT" \
     --location="$LOCATION" \
     --member=allUsers \
     --role=roles/artifactregistry.reader \
     --condition=None >/dev/null
-done
+}
+
+# See GOOGLE_ARTIFACT_REGISTRY.md for what each repository holds.
+ensure_public_repository "$REPOSITORY" python "MirrorNeuron Python packages"
+ensure_public_repository "$NPM_REPOSITORY" npm "MirrorNeuron Web UI packages"
+ensure_public_repository "$GENERIC_REPOSITORY" generic "MirrorNeuron Wasm components and native binaries"
+ensure_public_repository "$DOCKER_REPOSITORY" docker "MirrorNeuron runtime Docker images"
 
 echo "Preparing local publishing virtualenv at ${VENV_DIR}."
 "$PYTHON_BIN" -m venv "$VENV_DIR"

@@ -765,6 +765,9 @@ def publish_component(args, workspace, component, directory):
                 },
             )
             # The native web UI proxy is built from mn-api, so it shares the API version.
+            # Client-only (--no-runtime) installs never use it.
+            if getattr(args, "no_web_ui_server", False):
+                return
             run(
                 "bash",
                 SCRIPTS / "publish.sh",
@@ -838,6 +841,9 @@ def publish_component(args, workspace, component, directory):
             return
         image = docker_image(args, kind)
         tags = docker_tags(args, component)
+        if container_engine(args) == "podman":
+            publish_image_with_podman(args, workspace, component, target, directory)
+            return
         run(
             args.gcloud,
             "auth",
@@ -908,6 +914,126 @@ def publish_component(args, workspace, component, directory):
             )
             if manifest["digest"] != digest:
                 raise RuntimeError(f"GAR image verification failed: {image}:{tag}")
+
+
+def container_engine(args):
+    engine = getattr(args, "engine", "docker")
+    if engine != "auto":
+        return engine
+    return "docker" if shutil.which(args.docker) else "podman"
+
+
+def registry_manifest_digest(args, kind, tag):
+    """Read a tag's manifest digest anonymously, as an installer would."""
+    import urllib.request
+
+    request = urllib.request.Request(
+        f"https://{args.location}-docker.pkg.dev/v2/{args.project}/"
+        f"{args.docker_repository}/{DOCKER_PACKAGES[kind]}/manifests/{tag}",
+        method="HEAD",
+        headers={
+            "Accept": ", ".join(
+                (
+                    "application/vnd.oci.image.index.v1+json",
+                    "application/vnd.docker.distribution.manifest.list.v2+json",
+                )
+            )
+        },
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return response.headers["Docker-Content-Digest"]
+
+
+def publish_image_with_podman(args, workspace, component, target, directory):
+    """Build a multi-arch manifest list with Podman and push it to every tag.
+
+    Membrane uses its cross-compiling Containerfile; Core's foreign platform runs
+    under the Podman machine's QEMU emulation. The pushed digest is recorded in
+    the same metadata file the buildx path writes.
+    """
+    kind = component["kind"]
+    image = docker_image(args, kind)
+    tags = docker_tags(args, component)
+    revision = git(workspace / component["repo"], "rev-parse", "HEAD")
+    local = f"localhost/mn-release-{kind}:{component['version']}"
+    if subprocess.run(["podman", "manifest", "exists", local]).returncode == 0:
+        run("podman", "manifest", "rm", local, capture=True)
+    command = [
+        "podman",
+        "build",
+        "--platform",
+        args.platforms,
+        "--manifest",
+        local,
+        "--label",
+        f"org.opencontainers.image.version={component['version']}",
+        "--label",
+        f"org.opencontainers.image.revision={revision}",
+    ]
+    if kind == "membrane":
+        command += [
+            "--target",
+            "runtime",
+            "--file",
+            str(SCRIPTS / "release/membrane.Containerfile"),
+        ]
+    else:
+        command += [
+            "--file",
+            str(target / "Dockerfile"),
+            "--build-arg",
+            "CORE_RELEASE_TAG=" + component["version"],
+            "--build-arg",
+            "CORE_REVISION=" + revision,
+            "--build-arg",
+            "ERL_AFLAGS=+JMsingle true",
+        ]
+    run(*command, str(target))
+    with tempfile.TemporaryDirectory(prefix="mn-podman-auth-") as private:
+        # A private auth file keeps the token out of the user's Podman config.
+        authfile = Path(private) / "auth.json"
+        authfile.write_text('{"auths":{}}\n')
+        token = run(args.gcloud, "auth", "print-access-token", capture=True)
+        login = subprocess.run(
+            [
+                "podman",
+                "login",
+                "--authfile",
+                str(authfile),
+                "--username",
+                "oauth2accesstoken",
+                "--password-stdin",
+                f"{args.location}-docker.pkg.dev",
+            ],
+            input=token,
+            text=True,
+            capture_output=True,
+        )
+        if login.returncode:
+            raise RuntimeError("podman login to GAR failed.")
+        digest = None
+        for tag in tags:
+            digestfile = Path(private) / "digest"
+            run(
+                "podman",
+                "manifest",
+                "push",
+                "--authfile",
+                str(authfile),
+                "--all",
+                "--digestfile",
+                str(digestfile),
+                local,
+                f"docker://{image}:{tag}",
+            )
+            pushed = digestfile.read_text().strip()
+            if digest not in (None, pushed):
+                raise RuntimeError(f"Podman pushed different manifests for {image}.")
+            digest = pushed
+    for tag in tags:
+        if registry_manifest_digest(args, kind, tag) != digest:
+            raise RuntimeError(f"GAR image verification failed: {image}:{tag}")
+    write_json(directory / f"{kind}-image.json", {"containerimage.digest": digest})
 
 
 def deploy_changes(planned):
@@ -1370,6 +1496,17 @@ def main():
     )
     parser.add_argument("--gcloud", default=os.environ.get("MN_GCLOUD_BIN", "gcloud"))
     parser.add_argument("--docker", default=os.environ.get("MN_DOCKER_BIN", "docker"))
+    parser.add_argument(
+        "--no-web-ui-server",
+        action="store_true",
+        help="Publish the client Wasm components without the native web UI proxy.",
+    )
+    parser.add_argument(
+        "--engine",
+        choices=["auto", "docker", "podman"],
+        default=os.environ.get("MN_CONTAINER_ENGINE", "docker"),
+        help="Image builder: Docker Buildx (default) or Podman manifest lists. auto uses Docker when installed.",
+    )
     args = parser.parse_args()
     if args.apply and args.plan:
         parser.error("--apply and --plan/--dry-run are mutually exclusive")
@@ -1482,8 +1619,11 @@ def update(args, workspace, cache):
         required.append("GENERIC")
     if any(c["kind"] in DOCKER_PACKAGES for c in planned["components"]):
         required.append("DOCKER")
-        run(args.docker, "info", capture=True)
-        run(args.docker, "buildx", "version", capture=True)
+        if container_engine(args) == "podman":
+            run("podman", "info", capture=True)
+        else:
+            run(args.docker, "info", capture=True)
+            run(args.docker, "buildx", "version", capture=True)
     for kind in required:
         repo = {
             "PYTHON": args.python_repository,

@@ -159,6 +159,8 @@ prepare_release_metadata
         "PIN:MN_DEFAULT_API_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_MEMBRANE_CONTEXT_ENGINE_VERSION=v1.3.55",
+        "PIN:MN_DEFAULT_MOTIFS_VERSION=v1.3.55",
+        "PIN:MN_DEFAULT_SKILLS_WASM_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_INSTALL_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_INSTALL_SUPPORT_VERSION=v1.3.55",
         "COMMIT:mn-deploy <install.sh> <package-index/python-packages.toml> "

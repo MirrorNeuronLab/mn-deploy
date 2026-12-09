@@ -800,7 +800,7 @@ Requires authenticated `gcloud` with Artifact Registry deletion permission and
 Python 3.10+. Run offline regression tests with:
 
 ```bash
-../mn-python-sdk/.venv/bin/python -m pytest tests/test_clean_gar.py -q
+uv run --no-project --python 3.12 --with pytest --with pyyaml --with packaging python -m pytest tests/test_clean_gar.py -q
 ```
 
 ## Filesystem runtime memory (unreleased)

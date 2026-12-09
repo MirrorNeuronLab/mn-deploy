@@ -447,8 +447,12 @@ update_installer_pins() {
     set_installer_default_version "$setting" "$TAG"
   done
   # mn-sdk is versioned by its own project, not by the aggregate tag.
-  set_installer_default_version MN_DEFAULT_SDK_VERSION \
-    "v$(sed -n 's/^version = "\(.*\)"$/\1/p' "${WORKSPACE_ROOT}/mn-sdk/python/pyproject.toml" | head -n 1)"
+  local sdk_project="${WORKSPACE_ROOT}/mn-sdk/python/pyproject.toml" sdk_version
+  if [[ -f "$sdk_project" ]]; then
+    sdk_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$sdk_project" | head -n 1)"
+    [[ -n "$sdk_version" ]] || die "Cannot read the mn-sdk version from ${sdk_project}."
+    set_installer_default_version MN_DEFAULT_SDK_VERSION "v${sdk_version}"
+  fi
 }
 
 # True when GAR generic PACKAGE already holds VERSION. Published versions are immutable.

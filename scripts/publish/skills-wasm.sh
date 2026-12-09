@@ -79,9 +79,19 @@ if [ -z "$artifacts" ]; then
   mkdir -p "$stage/source"
   git -C "$skills" archive "$ref" | tar -x -C "$stage/source"
   artifacts="$stage/build"
+  # Python skills bundle their pinned packages, so build in a venv with
+  # requirements-wit.txt installed, as mn-skills CI does.
+  build_python=$python
+  componentize="componentize-py"
+  if [ -f "$stage/source/requirements-wit.txt" ]; then
+    "$python" -m venv "$stage/venv"
+    "$stage/venv/bin/python" -m pip install --quiet -r "$stage/source/requirements-wit.txt"
+    build_python="$stage/venv/bin/python"
+    componentize="$stage/venv/bin/componentize-py"
+  fi
   # Reuse the checkout's Cargo target directory so repeat releases stay incremental.
-  (cd "$stage/source" && "$python" scripts/build_wit_skills.py --output "$artifacts" \
-    --target-dir "${MN_SKILLS_TARGET_DIR:-$skills/target}")
+  (cd "$stage/source" && "$build_python" scripts/build_wit_skills.py --output "$artifacts" \
+    --target-dir "${MN_SKILLS_TARGET_DIR:-$skills/target}" --componentize-py "$componentize")
 fi
 
 # Stage exactly the files the manifest names, checking each digest and the

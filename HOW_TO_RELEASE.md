@@ -5,7 +5,25 @@ commits, while Google Artifact Registry (GAR) is the sole package and runtime
 artifact authority. GitHub tag workflows may remain enabled, but the release
 process does not wait for or consume packages produced by them.
 
-## Standard release
+## Update-only release (usual)
+
+Publish only the artifacts whose source changed. Each gets its own next
+version; nothing else is rebuilt or re-uploaded:
+
+```bash
+./scripts/release.sh changed          # Plan (the default): show what would change.
+./scripts/release.sh changed --apply  # Build, publish, verify, then commit the new pins.
+./scripts/release.sh changed --only motifs skills-wasm --apply
+```
+
+Kinds: `python` (including the mn-sdk wheel), `clients` (with `mn-web-ui-server`),
+`sdk`, `motifs`, `skills-wasm`, `web-ui`, `core` and `membrane`. A first
+release of `mn-motifs` or `mn-skills-wasm` publishes the version install.sh
+already pins. Every single publisher also plans by default:
+`./scripts/publish.sh <kind> --version vX.Y.Z` lists the uploads, and `--apply`
+performs them. See GOOGLE_ARTIFACT_REGISTRY.md for each artifact's format.
+
+## Aggregate release
 
 Run the orchestrator from `mn-deploy`:
 
@@ -34,11 +52,11 @@ causes a new aggregate release attempt to stop.
 All release artifacts live in the `mirrorneuron-public-packages` project in
 `us-central1`. GAR requires a repository per artifact format:
 
-- `agent-skills`: standard Python repository for the indexed CLI, API, SDK, agents, skills, and supporting distributions. Public dependencies come directly from PyPI.
+- `agent-skills`: standard Python repository for the indexed skills and the mn-sdk wheel. Public dependencies come directly from PyPI.
 - `mirrorneuron-npm`: standard npm repository for the self-contained Web UI build. Public build dependencies come directly from npmjs.
 - `mirrorneuron-runtime`: Docker repository for Core and Membrane images.
-- `mirrorneuron-binaries`: generic archives managed by their dedicated
-  publishers.
+- `mirrorneuron-binaries`: generic packages: Wasm clients, `mn-web-ui-server`,
+  mn-sdk binaries, `mn-motifs`, `mn-skills-wasm` and Membrane archives.
 
 Prepare missing repositories and the local Python publishing environment once:
 
@@ -62,9 +80,10 @@ mn-api
 mn-cli
 mn-web-ui
 mn-deploy
-mn-surface
+mn-client-support
 mn-docs
 mn-motifs
+mn-sdk
 mn-skills
 MirrorNeuron
 Membrane
@@ -194,8 +213,8 @@ The SDK group selects `1.3.58`; other package versions remain independent.
 Offline verification:
 
 ```bash
-../mn-python-sdk/.venv/bin/python -m pytest tests/test_release_contract.py -q
-../mn-python-sdk/.venv/bin/python -m pytest ../mn-system-tests/tests/integration/installer -q
+uv run --no-project --python 3.12 --with pytest --with pyyaml --with packaging python -m pytest tests/test_release_contract.py tests/test_gar_artifacts.py -q
+uv run --no-project --python 3.12 --with pytest --with pyyaml --with packaging python -m pytest ../mn-system-tests/tests/integration/installer -q
 ```
 
 Source fingerprints require `v2:` hashes ordered by file path. Older hashes are
