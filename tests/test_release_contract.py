@@ -206,6 +206,8 @@ def test_core_publisher_only_adds_qemu_build_flags_for_emulation(tmp_path, platf
             platform,
             "--qemu",
             "auto",
+            "--engine",
+            "docker",
             "--docker",
             "false",
             "--gcloud",
@@ -222,6 +224,46 @@ def test_core_publisher_only_adds_qemu_build_flags_for_emulation(tmp_path, platf
     else:
         assert "--install amd64" not in plan
         assert "ERL_AFLAGS=" not in plan
+
+
+@pytest.mark.parametrize("platform", ["linux/amd64", "linux/arm64"])
+def test_core_publisher_builds_with_podman_by_default(tmp_path, platform):
+    core = repository(tmp_path, "Core checkout")
+    (core / "Dockerfile").write_text("FROM scratch\n")
+    commit(core)
+    git(core, "tag", "v1.0.0")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "podman").write_text("#!/bin/sh\nexit 1\n")
+    (bin_dir / "podman").chmod(0o755)
+    plan = subprocess.check_output(
+        [
+            "bash",
+            str(SCRIPTS / "publish/publish-component.sh"),
+            "core",
+            "--core-dir",
+            str(core),
+            "--version",
+            "v1.0.0",
+            "--docker-platforms",
+            platform,
+            "--gcloud",
+            "false",
+        ],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "MN_CORE_HOST_ARCH": "arm64",
+            "MN_CONTAINER_ENGINE": "",
+        },
+        text=True,
+    )
+    assert "buildx" not in plan and "configure-docker" not in plan
+    build = plan.index("DRY RUN: podman build --manifest localhost/mn-release-core:v1.0.0")
+    pushes = [line for line in plan.splitlines() if "podman manifest push --all" in line]
+    assert [line.rsplit(":", 1)[-1] for line in pushes] == ["v1.0.0", "1.0.0", "latest"]
+    assert ("--build-arg ERL_AFLAGS=" in plan[build:]) == (platform == "linux/amd64")
 
 
 @pytest.mark.parametrize(

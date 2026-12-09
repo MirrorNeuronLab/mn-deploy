@@ -990,7 +990,7 @@ def publish_component(args, workspace, component, directory):
 
 
 def container_engine(args):
-    engine = getattr(args, "engine", "docker")
+    engine = getattr(args, "engine", "auto")
     if engine != "auto":
         return engine
     return "docker" if shutil.which(args.docker) else "podman"
@@ -1492,12 +1492,12 @@ def complete_release(args, workspace, pending, state):
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="scripts/update.sh",
+        prog="scripts/release.sh changed",
         description=__doc__,
         epilog=(
             "Default is a local preview; no builds, Git fetches, version edits or uploads. "
             "Requires Python 3.12+ with packaging (plus build/twine for --apply), clean committed "
-            "component repositories, gcloud, npm/Node for Web UI, and Docker Buildx for images. "
+            "component repositories, gcloud, npm/Node for Web UI, and Podman (or Docker Buildx) for images. "
             "Apply commits generated mn-deploy support files and pushes origin/main."
         ),
     )
@@ -1577,8 +1577,8 @@ def main():
     parser.add_argument(
         "--engine",
         choices=["auto", "docker", "podman"],
-        default=os.environ.get("MN_CONTAINER_ENGINE", "docker"),
-        help="Image builder: Docker Buildx (default) or Podman manifest lists. auto uses Docker when installed.",
+        default=os.environ.get("MN_CONTAINER_ENGINE", "podman"),
+        help="Image builder: Podman manifest lists (default) or Docker Buildx. auto uses Docker when installed.",
     )
     args = parser.parse_args()
     if args.apply and args.plan:

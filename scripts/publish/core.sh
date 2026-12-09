@@ -28,6 +28,7 @@ QEMU_ERL_AFLAGS="${MN_CORE_QEMU_ERL_AFLAGS:-+JMsingle true}"
 HOST_ARCH="${MN_CORE_HOST_ARCH:-$(uname -m)}"
 GCLOUD_BIN="${MN_GCLOUD_BIN:-gcloud}"
 DOCKER_BIN="${MN_DOCKER_BIN:-docker}"
+CONTAINER_ENGINE="${MN_CONTAINER_ENGINE:-podman}"
 APPLY="N"
 TAG_LATEST="Y"
 WORKTREE_DIR=""
@@ -36,7 +37,7 @@ usage() {
   cat <<'EOF'
 Usage: ./scripts/publish/publish-component.sh core [options]
 
-Build and publish the Core Docker image from the exact requested Core Git tag.
+Build and publish the Core container image from the exact requested Core Git tag.
 The script defaults to a dry run. Pass --apply to create/configure the GAR
 repository if needed and push the multi-architecture runtime image.
 
@@ -51,7 +52,7 @@ Options:
   --location LOCATION             GAR location. Env: MN_GAR_LOCATION.
   --docker-repository NAME        GAR Docker repository. Default: mirrorneuron-runtime.
   --docker-image-name NAME        GAR image name. Default: mirror-neuron-core.
-  --docker-platforms LIST         Buildx platforms. Default: linux/amd64,linux/arm64.
+  --docker-platforms LIST         Image platforms. Default: linux/amd64,linux/arm64.
   --docker-progress MODE          Buildx progress mode. Default: auto.
                                   Env: MN_CORE_DOCKER_PROGRESS.
   --qemu MODE                    amd64 emulator setup: auto, always, or never.
@@ -59,6 +60,8 @@ Options:
                                   Env: MN_CORE_QEMU_MODE.
   --no-latest                     Do not update the latest tag.
   --gcloud PATH                   gcloud executable. Env: MN_GCLOUD_BIN.
+  --engine ENGINE                 Image builder: podman (default) or docker.
+                                  Env: MN_CONTAINER_ENGINE.
   --docker PATH                   docker executable. Env: MN_DOCKER_BIN.
   -h, --help                      Show this help.
 
@@ -132,6 +135,29 @@ publish_docker_image() {
   registry="${LOCATION}-docker.pkg.dev"
 
   prepare_docker_repository "$registry"
+
+  if [ "$CONTAINER_ENGINE" = podman ]; then
+    local refs="${image_repo}:${version_tag} ${image_repo}:${version_number}"
+    if [ "$TAG_LATEST" = "Y" ]; then
+      refs+=" ${image_repo}:latest"
+    fi
+    build_cmd=(
+      --platform "$DOCKER_PLATFORMS"
+      --file "$CORE_DOCKERFILE"
+      --build-arg "CORE_RELEASE_TAG=${version_tag}"
+      --build-arg "CORE_REVISION=${revision}"
+      --label "org.opencontainers.image.version=${version_tag}"
+      --label "org.opencontainers.image.revision=${revision}"
+    )
+    # The Podman machine emulates the foreign platform with QEMU, which cannot
+    # run Erlang's dual-mapped JIT memory; this build-only argument avoids it.
+    if needs_amd64_emulation "$DOCKER_PLATFORMS" "$QEMU_MODE" "$HOST_ARCH"; then
+      build_cmd+=(--build-arg "ERL_AFLAGS=${QEMU_ERL_AFLAGS}")
+    fi
+    publish_with_podman "localhost/mn-release-core:${version_tag}" "$registry" "$refs" \
+      "${build_cmd[@]}" "$WORKTREE_DIR"
+    return
+  fi
 
   build_cmd=(
     "$DOCKER_BIN" buildx build
@@ -229,6 +255,12 @@ while [ "$#" -gt 0 ]; do
     GCLOUD_BIN="$1"
     ;;
   --gcloud=*) GCLOUD_BIN="${1#*=}" ;;
+  --engine)
+    shift
+    [ "$#" -gt 0 ] || die "--engine requires a value."
+    CONTAINER_ENGINE="$1"
+    ;;
+  --engine=*) CONTAINER_ENGINE="${1#*=}" ;;
   --docker)
     shift
     [ "$#" -gt 0 ] || die "--docker requires a value."
@@ -246,7 +278,12 @@ done
 
 command_exists git || die "git was not found."
 command_exists "$GCLOUD_BIN" || die "'$GCLOUD_BIN' was not found."
-command_exists "$DOCKER_BIN" || die "'$DOCKER_BIN' was not found."
+validate_container_engine "$CONTAINER_ENGINE"
+if [ "$CONTAINER_ENGINE" = podman ]; then
+  command_exists podman || die "podman was not found."
+else
+  command_exists "$DOCKER_BIN" || die "'$DOCKER_BIN' was not found."
+fi
 
 CORE_DOCKERFILE="${CORE_DOCKERFILE:-${CORE_DIR}/Dockerfile}"
 

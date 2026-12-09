@@ -556,6 +556,7 @@ def test_image_repair_builds_head_and_keeps_existing_version_tags(
     args = argparse.Namespace(
         gcloud="fake-gcloud",
         docker="fake-docker",
+        engine="docker",
         project="project",
         location="us-central1",
         docker_repository="runtime",

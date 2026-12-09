@@ -29,6 +29,7 @@ QEMU_IMAGE="${MN_MEMBRANE_QEMU_IMAGE:-tonistiigi/binfmt@sha256:400a4873b838d1b89
 HOST_ARCH="${MN_MEMBRANE_HOST_ARCH:-$(uname -m)}"
 GCLOUD_BIN="${MN_GCLOUD_BIN:-gcloud}"
 DOCKER_BIN="${MN_DOCKER_BIN:-docker}"
+CONTAINER_ENGINE="${MN_CONTAINER_ENGINE:-podman}"
 CARGO_BIN="${MN_CARGO_BIN:-cargo}"
 APPLY="N"
 PUBLISH_BINARY="Y"
@@ -72,7 +73,7 @@ Options:
   --docker-image-name NAME        Docker image name.
                                    Env: MN_MEMBRANE_DOCKER_IMAGE_NAME.
                                    Default: membrane-context-engine.
-  --docker-platforms LIST         Docker buildx platforms.
+  --docker-platforms LIST         Image platforms.
                                    Env: MN_MEMBRANE_DOCKER_PLATFORMS.
                                    Default: linux/amd64,linux/arm64.
   --qemu MODE                     amd64 emulator setup: auto, always, or never.
@@ -82,6 +83,8 @@ Options:
   --skip-docker                   Do not publish the Docker runtime image.
   --no-latest                     Do not tag the Docker image as latest.
   --gcloud PATH                   gcloud executable. Env: MN_GCLOUD_BIN.
+  --engine ENGINE                 Image builder: podman (default) or docker.
+                                  Env: MN_CONTAINER_ENGINE.
   --docker PATH                   docker executable. Env: MN_DOCKER_BIN.
   --cargo PATH                    cargo executable. Env: MN_CARGO_BIN.
   -h, --help                      Show this help.
@@ -184,6 +187,12 @@ while [ "$#" -gt 0 ]; do
     GCLOUD_BIN="$1"
     ;;
   --gcloud=*) GCLOUD_BIN="${1#*=}" ;;
+  --engine)
+    shift
+    [ "$#" -gt 0 ] || die "--engine requires a value."
+    CONTAINER_ENGINE="$1"
+    ;;
+  --engine=*) CONTAINER_ENGINE="${1#*=}" ;;
   --docker)
     shift
     [ "$#" -gt 0 ] || die "--docker requires a value."
@@ -241,7 +250,11 @@ host_package_suffix() {
 require_common_tools() {
   command_exists "$GCLOUD_BIN" || die "'$GCLOUD_BIN' was not found."
   if [ "$PUBLISH_DOCKER" = "Y" ]; then
-    command_exists "$DOCKER_BIN" || die "'$DOCKER_BIN' was not found."
+    if [ "$CONTAINER_ENGINE" = podman ]; then
+      command_exists podman || die "podman was not found."
+    else
+      command_exists "$DOCKER_BIN" || die "'$DOCKER_BIN' was not found."
+    fi
   fi
   if [ "$PUBLISH_BINARY" = "Y" ] && [ -z "$BINARY_ARTIFACTS_DIR" ]; then
     command_exists "$CARGO_BIN" || die "'$CARGO_BIN' was not found."
@@ -335,6 +348,22 @@ publish_docker_image() {
 
   prepare_docker_repository "$registry"
 
+  if [ "$CONTAINER_ENGINE" = podman ]; then
+    local refs="${image_repo}:${version_tag} ${image_repo}:${version_number}"
+    if [ "$TAG_LATEST" = "Y" ]; then
+      refs+=" ${image_repo}:latest"
+    fi
+    # The cross-compiling Containerfile builds both platforms natively.
+    publish_with_podman "localhost/mn-release-membrane:${version_tag}" "$registry" "$refs" \
+      --target runtime \
+      --platform "$DOCKER_PLATFORMS" \
+      --file "${SCRIPT_DIR}/release/membrane.Containerfile" \
+      --label "org.opencontainers.image.version=${version_tag}" \
+      --label "org.opencontainers.image.revision=$(git -C "$MEMBRANE_DIR" rev-parse HEAD)" \
+      "$MEMBRANE_DIR"
+    return
+  fi
+
   if needs_amd64_emulation "$DOCKER_PLATFORMS" "$QEMU_MODE" "$HOST_ARCH"; then
     configure_amd64_emulation "Membrane" "$HOST_ARCH" "$DOCKER_BIN" "$QEMU_IMAGE"
   fi
@@ -358,6 +387,7 @@ publish_docker_image() {
 VERSION_TAG="$(infer_version)"
 VERSION_NUMBER="${VERSION_TAG#v}"
 validate_qemu_mode "$QEMU_MODE"
+validate_container_engine "$CONTAINER_ENGINE"
 
 if [ -z "$PROJECT" ]; then
   die "GAR project is required."

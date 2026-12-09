@@ -8,7 +8,7 @@ anonymous-read; `setup_google_artifact_registry.sh` creates them.
 ## What is published, in which format
 
 Every artifact has its own version. A release uploads only the artifacts whose
-source changed (`scripts/update.sh`); each publisher plans by default
+source changed (`scripts/release.sh changed`); each publisher plans by default
 and changes the registry only with `--apply`.
 
 | Artifact                                                 | Source                            | Repository (format)               | Package                                 | Version                                       | Publisher                  | Consumer                            |
@@ -229,7 +229,8 @@ Defaults:
 The script creates the generic and Docker repositories if needed, grants
 `roles/artifactregistry.reader` to `allUsers` with `--condition=None`, uploads
 generic Rust release archives with `gcloud artifacts generic upload
---skip-existing`, and pushes Docker images with `docker buildx build --push`.
+--skip-existing`, and builds and pushes images with Podman manifest lists
+(`--engine docker` or `MN_CONTAINER_ENGINE=docker` uses `docker buildx build --push`).
 
 If GitHub release assets were already built, upload those instead of building a
 local host-only Rust archive:
@@ -245,7 +246,7 @@ This publisher uses normal `gcloud auth login` credentials. The Python
 publisher also needs Application Default Credentials because Twine uses the
 Google Artifact Registry keyring backend.
 
-To publish only the runtime image with Podman instead of Docker:
+To publish only the runtime image with the standalone Podman script:
 
 ```bash
 gcloud auth login
@@ -273,10 +274,12 @@ automatically registers pinned QEMU amd64 emulation. Erlang build commands use
 single-mapped JIT memory during emulation because QEMU user mode cannot execute
 the normal dual-mapped JIT memory layout.
 
-Docker Desktop and Docker Buildx are required. The QEMU registration uses a
-short-lived privileged `tonistiigi/binfmt` container. Pass `--qemu always` when
-an Apple Silicon shell reports x64 through Rosetta, or `--qemu never` when the
-builder's emulation is managed separately.
+Images are built with Podman by default; a running Podman machine is enough,
+and its built-in QEMU emulates amd64. Pass `--qemu always` when an Apple Silicon
+shell reports x64 through Rosetta, or `--qemu never` to skip the emulation build
+argument. With `--engine docker` (or `MN_CONTAINER_ENGINE=docker`), Docker
+Desktop and Docker Buildx are required instead, and QEMU is registered through a
+short-lived privileged `tonistiigi/binfmt` container.
 
 ## Public Otterdesk Desktop Packages
 

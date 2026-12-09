@@ -216,7 +216,7 @@ are separate settings; historical support snapshots retain their released defaul
 
 ## Safety and Security
 
-`scripts/update.sh` (also `scripts/release.sh changed`) is an explicit component repair flow.
+`scripts/release.sh changed` is an explicit component repair flow.
 Its default local preview is read-only. Apply advances changed Python/npm
 versions, keeps Core and the aggregate installer version fixed, and repairs
 changed Docker images under their current tags in a mutable-tag repository.

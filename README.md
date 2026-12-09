@@ -428,12 +428,12 @@ The Python publisher path printed by `setup_google_artifact_registry.sh` also fo
 ## Publish changed components without advancing the runtime release
 
 ```bash
-./scripts/update.sh            # plan (same as --plan)
-./scripts/update.sh --apply
-./scripts/update.sh --apply --only python web-ui
-./scripts/update.sh --apply --only clients --publish-scripts
-./scripts/update.sh --apply --publish-scripts
-./scripts/update.sh --apply --publish-scripts --remove-old-versions
+./scripts/release.sh changed # plan (same as --plan)
+./scripts/release.sh changed --apply
+./scripts/release.sh changed --apply --only python web-ui
+./scripts/release.sh changed --apply --only clients --publish-scripts
+./scripts/release.sh changed --apply --publish-scripts
+./scripts/release.sh changed --apply --publish-scripts --remove-old-versions
 ```
 
 This helper keeps `MN_DEFAULT_CORE_VERSION` and `MN_DEFAULT_INSTALL_VERSION`

@@ -23,8 +23,8 @@ installation or cleanup.
   versioned/URL installs.
 - `package-index/python-packages.toml`: published Python package inventory.
 - `save_install_support.sh`: creates versioned support snapshots.
-- `scripts/` holds only the two entry points: `release.sh` (full release and
-  runtime checks) and `update.sh` (update-only release, `--plan` then `--apply`).
+- `scripts/` holds only the entry point `release.sh`: `all` (full release),
+  `changed` (update-only release, `--plan` then `--apply`) and `check-runtime`.
   Everything else lives in subfolders: `publish/` (one publisher per kind plus
   `publish-component.sh`), `release/` (shared shell libraries and
   `client-artifacts.sh`), `lib/` (Python release helpers) and `dev/` (developer

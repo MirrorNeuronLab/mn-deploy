@@ -11,9 +11,9 @@ Publish only the artifacts whose source changed. Each gets its own next
 version; nothing else is rebuilt or re-uploaded:
 
 ```bash
-./scripts/update.sh          # Plan (the default): show each changed component and its next version.
-./scripts/update.sh --apply  # Build, publish, verify, then commit and push the new pins.
-./scripts/update.sh --only clients web-ui motifs skills-wasm --apply --no-web-ui-server
+./scripts/release.sh changed # Plan (the default): show each changed component and its next version.
+./scripts/release.sh changed --apply  # Build, publish, verify, then commit and push the new pins.
+./scripts/release.sh changed --only clients web-ui motifs skills-wasm --apply --no-web-ui-server
 ```
 
 Every changed component gets the next patch version (mn-sdk included: its

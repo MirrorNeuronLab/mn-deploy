@@ -72,6 +72,8 @@ ensure_repository_public() {
 
 prepare_docker_repository() {
   ensure_repository_public "$DOCKER_REPOSITORY" docker "MirrorNeuron runtime Docker images"
+  # Podman logs in per push with a private auth file; Docker needs its helper.
+  [ "${CONTAINER_ENGINE:-docker}" = docker ] || return 0
   run_or_echo "$GCLOUD_BIN" auth configure-docker "$1" --quiet
   if [ "$APPLY" = "Y" ]; then
     "$DOCKER_BIN" buildx version >/dev/null

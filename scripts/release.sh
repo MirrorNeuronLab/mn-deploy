@@ -61,7 +61,7 @@ its own version, use: scripts/release.sh changed [--plan | --apply].
 Resume only while the prepared package set remains compatible. An incompatible
 frozen package index requires a new aggregate release version.
 
-Prerequisites: authenticated git and gcloud, npm, Docker with Buildx, uv (or a
+Prerequisites: authenticated git and gcloud, npm, Podman (or Docker with Buildx via MN_CONTAINER_ENGINE=docker), uv (or a
 prepared MN_PUBLISH_PYTHON), and publishing authority for the configured GAR
 Python, npm, Docker, and public mirrorneuron-binaries generic repositories.
 Native app verification requires macOS and Xcode Command Line Tools; new builds
@@ -504,7 +504,7 @@ release_usage() {
 Usage: scripts/release.sh COMMAND [OPTIONS]
 
   all            Release the complete tagged set. Use --plan for a preview.
-  changed        Same as scripts/update.sh: preview changed components, --apply publishes.
+  changed        Preview changed components (--plan); --apply publishes them.
   check-runtime  Run the offline release checks or pass --two-runtimes for acceptance.
 
 Run a command with --help for its options.
@@ -514,8 +514,14 @@ EOF
 case "${1:-}" in
 all) shift ;;
 changed)
+  # Update-only release: publish just the components whose sources changed,
+  # each at its next patch version (--plan by default, --apply publishes).
   shift
-  exec "$SCRIPT_DIR/update.sh" "$@"
+  # shellcheck source=release/common.sh
+  source "$SCRIPT_DIR/release/common.sh"
+  export PYTHONDONTWRITEBYTECODE=1
+  python=$(release_python "$DEPLOY_DIR" python3.12)
+  exec "$python" "$SCRIPT_DIR/lib/release-changed-components.py" "$@"
   ;;
 check-runtime)
   shift
@@ -611,11 +617,17 @@ if should_run_phase web-ui; then
 fi
 if should_run_phase membrane || should_run_phase core; then
   require_command gcloud
-  require_command docker
-  docker info >/dev/null 2>&1 ||
-    die "Docker is not running or the current user cannot access the Docker daemon."
-  docker buildx version >/dev/null 2>&1 ||
-    die "Docker Buildx is required to publish multi-platform runtime images."
+  if [[ "${MN_CONTAINER_ENGINE:-podman}" == docker ]]; then
+    require_command docker
+    docker info >/dev/null 2>&1 ||
+      die "Docker is not running or the current user cannot access the Docker daemon."
+    docker buildx version >/dev/null 2>&1 ||
+      die "Docker Buildx is required to publish multi-platform runtime images."
+  else
+    require_command podman
+    podman info >/dev/null 2>&1 ||
+      die "Podman is not running. Start it with: podman machine start"
+  fi
 fi
 
 if [[ "$RESUME_FROM" == "prepare" ]]; then

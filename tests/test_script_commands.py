@@ -42,7 +42,6 @@ def test_command_requires_an_explicit_action(script, tmp_path):
     [
         ("release.sh", "all", "--resume-from"),
         ("release.sh", "changed", "--publish-scripts"),
-        ("update.sh", "--help", "--publish-scripts"),
         ("release.sh", "check-runtime", "--two-runtimes"),
         ("publish/publish-component.sh", "clients", "--from-tag"),
         ("publish/publish-component.sh", "core", "--core-dir"),
@@ -88,9 +87,9 @@ def test_registry_setup_example_reaches_python_publisher():
     assert "./scripts/publish/publish-component.sh python --apply" in setup
 
 
-def test_scripts_folder_keeps_only_the_two_entry_points():
+def test_scripts_folder_keeps_only_the_release_entry_point():
     entries = sorted(p.name for p in SCRIPTS.iterdir() if p.is_file())
-    assert entries == ["release.sh", "update.sh"]
+    assert entries == ["release.sh"]
 
 
 def test_tag_writes_ci_outputs_after_validation(tmp_path):
