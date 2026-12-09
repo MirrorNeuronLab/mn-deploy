@@ -260,8 +260,12 @@ def test_core_publisher_builds_with_podman_by_default(tmp_path, platform):
         text=True,
     )
     assert "buildx" not in plan and "configure-docker" not in plan
-    build = plan.index("DRY RUN: podman build --manifest localhost/mn-release-core:v1.0.0")
-    pushes = [line for line in plan.splitlines() if "podman manifest push --all" in line]
+    build = plan.index(
+        "DRY RUN: podman build --manifest localhost/mn-release-core:v1.0.0"
+    )
+    pushes = [
+        line for line in plan.splitlines() if "podman manifest push --all" in line
+    ]
     assert [line.rsplit(":", 1)[-1] for line in pushes] == ["v1.0.0", "1.0.0", "latest"]
     assert ("--build-arg ERL_AFLAGS=" in plan[build:]) == (platform == "linux/amd64")
 
