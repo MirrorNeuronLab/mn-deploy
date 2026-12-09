@@ -647,7 +647,7 @@ ensure-context-engine` performs the same package preparation for an existing
   ```
 
   On Apple Silicon this automatically registers QEMU for the x64 release
-  image. The standard `./scripts/release.sh all -v 1.2.30` flow runs this local
+  image. The standard `./scripts/release.sh all -v 1.2.30 --apply` flow runs this local
   publisher; the Core GitHub Actions workflow only publishes OTP archives.
 
 - Public Membrane Rust binary and Docker image GAR dry run:
@@ -701,7 +701,8 @@ release workflows are neither awaited nor used as package sources.
 An existing dedicated publishing environment with another Python minor is
 recreated with Python 3.12 before publishing.
 
-Run `./scripts/release.sh all -v 1.4.0 --plan` for a read-only preview. Preview
+Run `./scripts/release.sh all -v 1.4.0 --plan` (or omit `--plan`; it is the
+default) for a read-only preview, and add `--apply` to publish. Preview
 uses `MN_PUBLISH_PYTHON`, the existing publishing environment (`MN_GAR_PUBLISH_VENV`
 or `.venv-gar-publish` in `mn-deploy`), or `python3` on PATH when that environment
 is absent. Planning needs Python 3.12 with `packaging` and `tomllib`, without
@@ -711,7 +712,7 @@ Each publishing step is a named resume phase. On failure, the script prints the
 exact recovery command, for example:
 
 ```bash
-./scripts/release.sh all -v 1.3.46 --resume-from web-ui
+./scripts/release.sh all -v 1.3.46 --apply --resume-from web-ui
 ```
 
 A resumed release validates the existing local release tags. Web UI builds run
@@ -767,9 +768,9 @@ builds images with `--no-cache`. A caller's `CARGO_TARGET_DIR` is never removed.
 ## Delete GAR package versions
 
 ```bash
-./CLEARN_GAR.sh -v 1.3.48             # Delete versions strictly below 1.3.48.
-./CLEARN_GAR.sh -a                   # Delete all stored package versions.
-./CLEARN_GAR.sh -v 1.3.48 --dry-run   # Preview only.
+./scripts/release/clear-gar.sh -v 1.3.48 --dry-run  # Preview only.
+./scripts/release/clear-gar.sh -v 1.3.48            # Delete versions strictly below 1.3.48.
+./scripts/release/clear-gar.sh -a                   # Delete all stored package versions.
 ```
 
 The script inventories every repository location in

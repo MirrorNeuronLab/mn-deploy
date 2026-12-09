@@ -59,6 +59,24 @@ def test_action_passes_options_to_its_own_handler(script, action, option, tmp_pa
     assert option in result.stdout
 
 
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--plan", "--apply"], "mutually exclusive"),
+        (["-v", "1.2.3", "--resume-from", "web-ui"], "add --apply"),
+    ],
+)
+def test_release_all_rejects_publishing_flags_without_apply(args, message, tmp_path):
+    result = run(tmp_path, SCRIPTS / "release.sh", "all", *args)
+    assert result.returncode == 1 and message in result.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_release_all_help_documents_apply(tmp_path):
+    result = run(tmp_path, SCRIPTS / "release.sh", "all", "--help")
+    assert "[--plan | --apply]" in result.stdout
+
+
 def test_membrane_podman_publisher_defaults_to_a_dry_run(tmp_path):
     result = run(tmp_path, SCRIPTS / "publish/membrane-podman.sh")
     assert result.returncode == 0, result.stderr

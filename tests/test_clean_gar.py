@@ -9,7 +9,7 @@ import sys
 import pytest
 
 
-ENTRY = Path(__file__).resolve().parents[1] / "CLEARN_GAR.sh"
+ENTRY = Path(__file__).resolve().parents[1] / "scripts/release/clear-gar.sh"
 PROJECT = "mirrorneuron-public-packages"
 
 

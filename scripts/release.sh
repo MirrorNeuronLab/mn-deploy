@@ -2,7 +2,8 @@
 
 # Release every tagged MirrorNeuron component from a clean workspace.
 # Run from mn-deploy or the workspace root, for example:
-#   mn-deploy/scripts/release.sh all -v 1.2.30
+#   mn-deploy/scripts/release.sh all --plan             # read-only preview (default)
+#   mn-deploy/scripts/release.sh all -v 1.2.30 --apply  # publish
 
 set -euo pipefail
 
@@ -18,7 +19,9 @@ NPM_REPOSITORY="mirrorneuron-npm"
 PUBLISH_PYTHON=""
 RESUME_FROM=""
 CURRENT_PHASE=""
-PLAN="N"
+PLAN="Y"
+APPLY_SEEN="N"
+PLAN_SEEN="N"
 
 REPOSITORIES=(
   mn-api
@@ -36,11 +39,11 @@ REPOSITORIES=(
 
 usage() {
   cat <<'EOF'
-Usage: scripts/release.sh all [-v MAJOR.MINOR.PATCH] [--plan] [--resume-from PHASE]
+Usage: scripts/release.sh all [-v MAJOR.MINOR.PATCH] [--plan | --apply] [--resume-from PHASE]
 
 Omit -v (or use --auto) to choose the next unused patch when source changed.
 Python distributions advance independently when their tracked inputs change.
-Use --plan for a read-only version preview.
+--plan (the default) is a read-only version preview; --apply publishes.
 
 Create a complete multi-repository release:
   1. verify all release worktrees are clean and synchronized with main;
@@ -204,7 +207,7 @@ report_resume_command() {
     return
   fi
   if [[ "$status" -ne 0 && -n "$CURRENT_PHASE" ]]; then
-    printf 'Next: fix the error, then run: %s all -v %s --resume-from %s\n' \
+    printf 'Next: fix the error, then run: %s all -v %s --apply --resume-from %s\n' \
       "$0" "$VERSION" "$CURRENT_PHASE" >&2
   fi
 }
@@ -503,7 +506,7 @@ release_usage() {
   cat <<'EOF'
 Usage: scripts/release.sh COMMAND [OPTIONS]
 
-  all            Release the complete tagged set. Use --plan for a preview.
+  all            Release the complete tagged set: --plan (default) previews, --apply publishes.
   changed        Preview changed components (--plan); --apply publishes them.
   check-runtime  Run the offline release checks or pass --two-runtimes for acceptance.
 
@@ -552,7 +555,8 @@ while [[ "$#" -gt 0 ]]; do
     ;;
   --resume-from=*) RESUME_FROM="${1#*=}" ;;
   --auto) VERSION="" ;;
-  --plan) PLAN="Y" ;;
+  --plan) PLAN="Y" PLAN_SEEN="Y" ;;
+  --apply) PLAN="N" APPLY_SEEN="Y" ;;
   -h | --help)
     usage
     exit 0
@@ -563,6 +567,8 @@ while [[ "$#" -gt 0 ]]; do
   esac
   shift
 done
+[[ "$PLAN_SEEN" == "N" || "$APPLY_SEEN" == "N" ]] || die "--plan and --apply are mutually exclusive."
+[[ -z "$RESUME_FROM" || "$PLAN" == "N" ]] || die "--resume-from publishes; add --apply."
 
 if [[ "$PLAN" == "Y" ]]; then
   select_python_plan_environment

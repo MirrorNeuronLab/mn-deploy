@@ -244,8 +244,8 @@ preserved, even if an earlier attempt stopped before updating the main index.
 Full automatic releases skip version numbers already used by support snapshots.
 Full and component releases pin the Web UI version in the installer. They
 update the Compose pin only in templates that include the Web UI.
-The aggregate release entrypoint is `scripts/release.sh all`. Its read-only
-`--plan` uses an explicitly selected Python, the existing publishing environment,
+The aggregate release entrypoint is `scripts/release.sh all`. It publishes only
+with `--apply`; its read-only `--plan` is the default and uses an explicitly selected Python, the existing publishing environment,
 or `python3` on PATH when that environment is absent. Planning requires Python
 3.12 with `packaging` and `tomllib`; publishing retains the Python 3.12 contract.
 Preview never prepares an environment or installs dependencies.
@@ -402,7 +402,7 @@ builds images with `--no-cache`. A caller's `CARGO_TARGET_DIR` is never removed.
 
 ## Explicit GAR cleanup
 
-`CLEARN_GAR.sh -v MAJOR.MINOR.PATCH` deletes stored versions strictly below the
+`scripts/release/clear-gar.sh -v MAJOR.MINOR.PATCH` deletes stored versions strictly below the
 numeric cutoff across every repository location in the selected GAR project.
 `-a` selects all stored versions. These modes are mutually exclusive. Neither
 mode deletes repositories or IAM, and neither is invoked by release automation.

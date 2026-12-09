@@ -274,10 +274,12 @@ def test_core_publisher_builds_with_podman_by_default(tmp_path, platform):
     "selection", ["default-venv", "custom-venv", "explicit", "path"]
 )
 @pytest.mark.parametrize("working_directory", ["deploy", "workspace"])
+@pytest.mark.parametrize("mode_args", [["--plan"], []], ids=["plan", "default"])
 def test_release_preview_uses_available_planning_python_without_writes(
     tmp_path,
     selection,
     working_directory,
+    mode_args,
 ):
     workspace = tmp_path / "release workspace"
     deploy = workspace / "mn-deploy"
@@ -337,7 +339,7 @@ def test_release_preview_uses_available_planning_python_without_writes(
         environment["MN_GAR_PUBLISH_VENV"] = str(python.parent.parent)
     version_args = ["-v", "1.4.0"] if working_directory == "deploy" else []
     result = subprocess.run(
-        [str(scripts / "release.sh"), "all", *version_args, "--plan"],
+        [str(scripts / "release.sh"), "all", *version_args, *mode_args],
         cwd=deploy if working_directory == "deploy" else workspace,
         env=environment,
         capture_output=True,

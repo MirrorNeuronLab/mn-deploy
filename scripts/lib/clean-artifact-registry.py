@@ -210,7 +210,7 @@ def inventory(binary: str, project: str, cutoff, delete_all: bool):
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        prog="CLEARN_GAR.sh",
+        prog="scripts/release/clear-gar.sh",
         description="Delete GAR package versions across all repository locations in one project.",
         epilog="Requires gcloud and Python 3.10+. Always lists deletions and requires exact YES. Repositories and IAM remain intact. Cutoff mode skips unversioned artifacts; -a includes them. Independent packages below the cutoff are deleted even if a release still depends on them. OCI parent manifests are deleted before selected child manifests that they reference.",
     )

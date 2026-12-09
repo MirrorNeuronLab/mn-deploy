@@ -34,8 +34,8 @@ performs them. See GOOGLE_ARTIFACT_REGISTRY.md for each artifact's format.
 Run the orchestrator from `mn-deploy`:
 
 ```bash
-./scripts/release.sh all --plan  # Preview using local tags; no writes or publishing.
-./scripts/release.sh all         # Refresh tags and release changed committed sources.
+./scripts/release.sh all --plan   # Preview (the default) using local tags; no writes or publishing.
+./scripts/release.sh all --apply  # Refresh tags and release changed committed sources.
 ```
 
 The command:
@@ -211,7 +211,7 @@ version with the corrected planner. For the failed `v1.3.58` set:
 
 ```bash
 ./scripts/release.sh all -v 1.3.59 --plan
-./scripts/release.sh all -v 1.3.59
+./scripts/release.sh all -v 1.3.59 --apply
 ```
 
 The SDK group selects `1.3.58`; other package versions remain independent.
