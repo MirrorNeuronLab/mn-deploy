@@ -38,5 +38,19 @@
     "mn-api": "38aaeac18b22fe06b175a146ffca537db411de0d",
     "mn-cli": "68b5ad6496f8fec8ba0c73115507b599406c1992",
     "mn-client-support": "ca12bc3dc3b139836efa79b74d1887bec6f25446"
+  },
+  "web-ui:v1.4.4": {
+    "tree": "a95251a8ffefe5b193719a2dd9b64d5d3af6e7ea"
+  },
+  "motifs:v1.0.0": {
+    "tree": "a3f904293cb6b455a989fd18dd052ae0a9758eb6"
+  },
+  "skills-wasm:v1.0.0": {
+    "tree": "2c21f410277fe35b078034c0c80f4b75e4a72fb9"
+  },
+  "clients:v2.0.2": {
+    "mn-client-support": "80df840d509c1c985f089a7ec3d10bd4357a9a87",
+    "mn-cli": "320de7161cc05fe5298cf4b857deb20c1b03d99c",
+    "mn-api": "1bac6f3728b1412f09f68524007c57e23e58f86d"
   }
 }
