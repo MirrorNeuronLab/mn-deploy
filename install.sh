@@ -22,19 +22,27 @@ exec 3>&1
 # can advance one component without silently changing the others. A matching
 # command-line option or component environment variable still takes precedence.
 #
-# Pip-installed add-ons are deliberately single-sourced in
-# package-index/python-packages.toml. MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION
-# selects that indexed inventory; do not duplicate its individual package pins
-# here.
+# Every artifact comes from the public GAR project below, each with its own
+# version: Podman images (Core, Membrane), generic packages (Wasm clients, the
+# web UI proxy, mn-sdk binaries, mn-motifs, mn-skills-wasm), the npm Web UI and
+# the agent-skills pip index (mn-sdk wheel, skills). Skills are not installed
+# here: the runtime installs them on demand from the versioned
+# package-index/python-packages.toml that MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION
+# selects. Do not duplicate its individual package pins here.
 
 # MirrorNeuron releases by installation source.
 # Core is a GAR Podman image.
 MN_DEFAULT_CORE_VERSION="${MN_DEFAULT_CORE_VERSION:-v1.4.1}"
 # The native client has its own release line.
 MN_DEFAULT_CLIENT_VERSION="${MN_DEFAULT_CLIENT_VERSION:-v2.0.1}"
-# One GAR generic package per mn-sdk release: native host binaries, the Linux
-# worker CLI, the authoring wheel and the agent catalog.
+# mn-sdk: native host binaries and the Linux worker CLI (GAR generic mn-sdk)
+# plus the authoring wheel (agent-skills pip index), always the same version.
 MN_DEFAULT_SDK_VERSION="${MN_DEFAULT_SDK_VERSION:-v0.1.1}"
+# The mn-motifs workflow catalog (GAR generic mn-motifs).
+MN_DEFAULT_MOTIFS_VERSION="${MN_DEFAULT_MOTIFS_VERSION:-v1.0.0}"
+# The mn-skills WIT components and components.json (GAR generic mn-skills-wasm).
+# The runtime fetches components on demand; install.sh only records the version.
+MN_DEFAULT_SKILLS_WASM_VERSION="${MN_DEFAULT_SKILLS_WASM_VERSION:-v1.0.0}"
 MN_DEFAULT_CLI_VERSION="${MN_DEFAULT_CLI_VERSION:-v2.0.1}"
 MN_DEFAULT_API_VERSION="${MN_DEFAULT_API_VERSION:-v2.0.1}"
 # Web UI is a GAR npm package (the installer strips the leading `v`).
@@ -1451,6 +1459,28 @@ function mn_install_sdk_environment() (
   "$VENV_DIR/bin/mn-runtime" --version >/dev/null
 )
 
+# Download one file of a GAR generic package and verify its published checksum.
+# Usage: mn_gar_generic_file PACKAGE VERSION FILE DEST [quiet]
+function mn_gar_generic_file() {
+  local package=$1 version=$2 file=$3 dest=$4 quiet=${5:-} base expected actual
+  local project="${MN_GAR_PROJECT:-$MN_DEFAULT_CORE_GAR_PROJECT}" region="${MN_GAR_LOCATION:-$MN_DEFAULT_CORE_GAR_LOCATION}"
+  local repo="${MN_GENERIC_GAR_REPOSITORY:-${MN_SDK_GAR_REPOSITORY:-mirrorneuron-binaries}}"
+  base="https://artifactregistry.googleapis.com/download/v1/projects/$project/locations/$region/repositories/$repo/files/$package%3A$version%3A"
+  if ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$base$file:download?alt=media" -o "$dest" 2>/dev/null ||
+    ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$base$file.sha256:download?alt=media" -o "$dest.sha256" 2>/dev/null; then
+    rm -f "$dest" "$dest.sha256"
+    [ -n "$quiet" ] || print_error "Cannot download $package $version ($file) from GAR."
+    return 1
+  fi
+  expected="$(awk 'NR == 1 {print $1}' "$dest.sha256")"
+  if command -v shasum >/dev/null; then actual="$(shasum -a 256 "$dest")"; else actual="$(sha256sum "$dest")"; fi
+  rm -f "$dest.sha256"
+  if ! [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || [ "${actual%% *}" != "$expected" ]; then
+    print_error "Invalid checksum for $package $version ($file)."
+    return 1
+  fi
+}
+
 # Download one file of the mn-sdk release and verify its published checksum.
 function mn_sdk_release_file() {
   local file=$1 dest=$2 version=$3 base expected actual
@@ -1471,8 +1501,31 @@ function mn_sdk_release_file() {
   fi
 }
 
+# Fetch the mn-sdk wheel for VERSION into DIR from the public pip index. pip
+# checks the index's sha256 for the file. Releases before the wheel moved to the
+# index still carry it in the mn-sdk generic package, so fall back to that.
+function mn_fetch_sdk_wheel() {
+  local version=$1 dir=$2 wheel
+  wheel="$dir/mn_sdk-${version#v}-py3-none-any.whl"
+  if "$VENV_DIR/bin/python" -m pip download --quiet --no-deps --only-binary=:all: --dest "$dir" \
+    --index-url "${MN_PIP_INDEX_URL:-${MN_PYTHON_INDEX_URL:-$MN_DEFAULT_PIP_INDEX_URL}}" \
+    "mn-sdk==${version#v}" >/dev/null 2>&1 && [ -f "$wheel" ]; then
+    printf '%s\n' "$wheel"
+    return
+  fi
+  mn_sdk_release_file "${wheel##*/}" "$wheel" "$version" || return 1
+  printf '%s\n' "$wheel"
+}
+
+# Fetch the mn-motifs catalog archive. Older installs pinned it inside mn-sdk.
+function mn_fetch_motifs() {
+  local version=$1 sdk_version=$2 dest=$3
+  mn_gar_generic_file mn-motifs "$version" mn-motifs.tar.gz "$dest" quiet && return
+  mn_sdk_release_file mn-motifs.tar.gz "$dest" "$sdk_version"
+}
+
 function mn_install_released_sdk() (
-  local version=$1 context=$2 target worker stage name wheel
+  local version=$1 context=$2 motifs_version=${3:-$MN_DEFAULT_MOTIFS_VERSION} target worker stage name wheel
   set -e
   target="$(mn_client_target)" || exit 1
   worker="$(mn_linux_worker_target)" || exit 1
@@ -1486,9 +1539,8 @@ function mn_install_released_sdk() (
   # Sandbox and container workers run the Linux CLI for this CPU.
   mn_sdk_release_file "mn-sdk-$worker" "$VENV_DIR/share/mn-sdk/worker/mn-sdk" "$version" || exit 1
   chmod 755 "$VENV_DIR/share/mn-sdk/worker/mn-sdk" || exit 1
-  wheel="$stage/mn_sdk-${version#v}-py3-none-any.whl"
-  mn_sdk_release_file "${wheel##*/}" "$wheel" "$version" || exit 1
-  mn_sdk_release_file mn-motifs.tar.gz "$stage/mn-motifs.tar.gz" "$version" || exit 1
+  wheel="$(mn_fetch_sdk_wheel "$version" "$stage")" || exit 1
+  mn_fetch_motifs "v${motifs_version#v}" "$version" "$stage/mn-motifs.tar.gz" || exit 1
   tar -xzf "$stage/mn-motifs.tar.gz" -C "$stage/mn-motifs" || exit 1
   mn_install_sdk_environment "$wheel" "$stage/mn-motifs" "" "$context"
 )
@@ -2433,7 +2485,12 @@ function mn_client_asset() {
   mn_validate_version_tag_or_exit "$tag"
   if [ -n "${MN_CLIENT_DIST_DIR:-}" ]; then
     cp "$MN_CLIENT_DIST_DIR/$asset" "$dest" && cp "$MN_CLIENT_DIST_DIR/$asset.sha256" "$dest.sha256" || return 1
+  elif mn_gar_generic_file "$command" "$tag" "$asset" "$dest" quiet; then
+    # mn_gar_generic_file has verified the checksum.
+    chmod 755 "$dest"
+    return
   else
+    # Releases published before the GAR package exist only as GitHub assets.
     url="https://github.com/MirrorNeuronLab/$repo/releases/download/$tag/$asset"
     if ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$url" -o "$dest" ||
       ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$url.sha256" -o "$dest.sha256"; then
@@ -3113,6 +3170,8 @@ EOF
     # Each component uses its explicit pin from the current release contract.
     CORE_INSTALL_VERSION="${CORE_INSTALL_VERSION:-$MN_DEFAULT_CORE_VERSION}"
     SDK_INSTALL_VERSION="v$(printf '%s' "${SDK_INSTALL_VERSION:-$MN_DEFAULT_SDK_VERSION}" | sed 's/^v//')"
+    MOTIFS_INSTALL_VERSION="v$(printf '%s' "${MN_MOTIFS_VERSION:-$MN_DEFAULT_MOTIFS_VERSION}" | sed 's/^v//')"
+    SKILLS_WASM_INSTALL_VERSION="v$(printf '%s' "${MN_SKILLS_WASM_VERSION:-$MN_DEFAULT_SKILLS_WASM_VERSION}" | sed 's/^v//')"
     CLI_INSTALL_VERSION="${CLI_INSTALL_VERSION:-$DEFAULT_CLI_INSTALL_VERSION}"
     API_INSTALL_VERSION="${API_INSTALL_VERSION:-$DEFAULT_API_INSTALL_VERSION}"
     WEB_UI_INSTALL_VERSION="${WEB_UI_INSTALL_VERSION:-$DEFAULT_WEB_UI_INSTALL_VERSION}"
@@ -3120,6 +3179,8 @@ EOF
     MN_INSTALL_SUPPORT_VERSION="${MN_INSTALL_SUPPORT_VERSION:-$MN_DEFAULT_INSTALL_SUPPORT_VERSION}"
     mn_validate_version_tag_or_exit "$CORE_INSTALL_VERSION"
     mn_validate_version_tag_or_exit "$SDK_INSTALL_VERSION"
+    mn_validate_version_tag_or_exit "$MOTIFS_INSTALL_VERSION"
+    mn_validate_version_tag_or_exit "$SKILLS_WASM_INSTALL_VERSION"
     mn_validate_version_tag_or_exit "$CLI_INSTALL_VERSION"
     mn_validate_version_tag_or_exit "$API_INSTALL_VERSION"
     mn_validate_version_tag_or_exit "$WEB_UI_INSTALL_VERSION"
@@ -3758,6 +3819,8 @@ MN_SKILLS_ROOT=${runtime_skills_root}
 MN_PACKAGE_INDEX_FILE=${runtime_package_index}
 MN_PIP_INDEX_URL=${MN_PIP_INDEX_URL:-${MN_PYTHON_INDEX_URL:-${MN_DEFAULT_PIP_INDEX_URL}}}
 MN_PIP_EXTRA_INDEX_URL=${MN_PIP_EXTRA_INDEX_URL:-${MN_PYTHON_EXTRA_INDEX_URL:-https://pypi.org/simple}}
+MN_SKILLS_WASM_VERSION=${SKILLS_WASM_INSTALL_VERSION:-${MN_DEFAULT_SKILLS_WASM_VERSION}}
+MN_SKILLS_WASM_BASE_URL=${MN_SKILLS_WASM_BASE_URL:-https://artifactregistry.googleapis.com/download/v1/projects/${MN_GAR_PROJECT:-${MN_DEFAULT_CORE_GAR_PROJECT}}/locations/${MN_GAR_LOCATION:-${MN_DEFAULT_CORE_GAR_LOCATION}}/repositories/mirrorneuron-binaries/files/mn-skills-wasm%3A${SKILLS_WASM_INSTALL_VERSION:-${MN_DEFAULT_SKILLS_WASM_VERSION}}%3A}
 MN_RUNTIME_MODULE_VERSION=${MN_RUNTIME_MODULE_VERSION:-${MN_PACKAGE_VERSION:-}}
 MN_CONTEXT_MEMORY_ENABLED=${context_memory_enabled}
 OTTERDESK_CONTEXT_MEMORY_ENABLED=${otterdesk_context_memory_enabled}
@@ -3867,7 +3930,7 @@ EOF
   (
     "$MN_PYTHON_BIN" -m venv "$VENV_DIR" >/dev/null 2>&1
     run_quiet "pip-upgrade" "$VENV_DIR/bin/pip" install --upgrade pip
-    run_quiet "install-mn-sdk" mn_install_released_sdk "$SDK_INSTALL_VERSION" "$INSTALL_CONTEXT_ENGINE"
+    run_quiet "install-mn-sdk" mn_install_released_sdk "$SDK_INSTALL_VERSION" "$INSTALL_CONTEXT_ENGINE" "$MOTIFS_INSTALL_VERSION"
   ) &
   spinner $! "Installing mn-sdk and its host services"
 

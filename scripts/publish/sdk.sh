@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Publish one mn-sdk release as the GAR generic package mn-sdk: native host
-# binaries for each platform, the Linux worker CLI, the authoring wheel and the
-# mn-motifs catalog. Every file has a .sha256 file; install.sh verifies both.
+# binaries for each platform, which include the Linux worker CLI. Every file has
+# a .sha256 file; install.sh verifies both. The authoring wheel is published to
+# the public agent-skills Python index (publish.sh python) and the motif catalog
+# to its own generic package (publish.sh motifs).
 set -euo pipefail
 scripts=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../release/commands.sh
@@ -15,7 +17,7 @@ output=""
 apply=false
 usage() {
   echo "Usage: scripts/publish.sh sdk --version vX.Y.Z [--project P] [--location L] [--repository R] [--artifacts DIR | --output DIR] [--apply]"
-  echo "Builds from the sibling mn-sdk and mn-motifs checkouts unless --artifacts names a built release."
+  echo "Builds from the sibling mn-sdk checkout unless --artifacts names a built release."
   echo "--output DIR builds the release into DIR without uploading."
 }
 while [ "$#" -gt 0 ]; do
@@ -53,7 +55,7 @@ version="v${version#v}"
 "$scripts/artifacts.sh" tag "$version" >/dev/null
 targets=(aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu)
 commands=(mn-sdk mn-runtime mn-native-sdk-grpc)
-files=("mn_sdk-${version#v}-py3-none-any.whl" mn-motifs.tar.gz)
+files=()
 for target in "${targets[@]}"; do
   for command in "${commands[@]}"; do files+=("$command-$target"); done
 done
@@ -62,18 +64,15 @@ for file in "${files[@]}"; do printf '%s\n' "$location/$project/$repository/mn-s
 
 workspace=${MN_SDK_SOURCE_ROOT:-$(cd "$scripts/../.." && pwd)}
 sdk=$workspace/mn-sdk
-motifs=$workspace/mn-motifs
 stage=$(mktemp -d "${TMPDIR:-/tmp}/mn-sdk-publish.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
 build_release() {
   local out=$1 target command rust_version declared
-  for repo in "$sdk" "$motifs"; do
-    if [ -n "$(git -C "$repo" status --porcelain)" ]; then
-      echo "Commit or stash changes in $repo before publishing." >&2
-      exit 1
-    fi
-  done
+  if [ -n "$(git -C "$sdk" status --porcelain)" ]; then
+    echo "Commit or stash changes in $sdk before publishing." >&2
+    exit 1
+  fi
   declared=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$sdk/python/pyproject.toml" | head -n 1)
   [ "$declared" = "${version#v}" ] || {
     echo "mn-sdk/python declares $declared, not ${version#v}" >&2
@@ -112,8 +111,6 @@ build_release() {
           install -m 755 "/tmp/target/$target/release/$command" "/output/$command-$target"
         done
       done'
-  "${MN_PYTHON:-python3.12}" -m pip wheel --quiet --no-deps --wheel-dir "$out" "$sdk/python"
-  git -C "$motifs" archive --format=tar.gz --output "$out/mn-motifs.tar.gz" HEAD
   for file in "${files[@]}"; do (cd "$out" && sha256_file "$file" >"$file.sha256"); done
 }
 

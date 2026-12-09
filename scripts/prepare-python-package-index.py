@@ -315,6 +315,26 @@ def synchronize(
                     raise SystemExit(
                         f"Static version regressed for {package['name']}: {declared} < {previous}"
                     )
+            if package.get("auto_version") is False:
+                # The owning project versions this package together with other
+                # artifacts (mn-sdk: the wheel and its native binaries), so the
+                # release never bumps it. Changed source waits for a bump.
+                declared = str(project.get("version") or "")
+                if not declared:
+                    raise SystemExit(
+                        f"{package['name']} sets auto_version = false but has no static version"
+                    )
+                version = declared
+                if changed and declared == previous and previous_hash:
+                    print(
+                        f"warning: {package['name']} sources changed but version is still "
+                        f"{declared}; bump it to publish. Skipping.",
+                        file=sys.stderr,
+                    )
+                    # Keep the old fingerprint so the next preview still reports it.
+                    fingerprint = str(previous_hash or fingerprint)
+            elif project.get("version"):
+                declared = str(project["version"])
                 version = (
                     patch_version(previous)
                     if changed and declared == previous

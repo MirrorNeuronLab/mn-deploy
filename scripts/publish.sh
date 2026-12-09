@@ -7,7 +7,10 @@ usage() {
 Usage: scripts/publish.sh COMPONENT [OPTIONS]
 
   clients       CLI, API and support Wasm components
-  sdk           mn-sdk host binaries, worker CLI, wheel and agent catalog
+  web-ui-server Native web UI proxy for each platform
+  sdk           mn-sdk host binaries and worker CLI (the wheel ships with python)
+  motifs        mn-motifs catalog archive
+  skills-wasm   mn-skills WIT components and their components.json manifest
   core          Core runtime image
   membrane      Membrane runtime image and native archives
   web-ui        Web UI npm package
@@ -24,7 +27,7 @@ scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 component=${1:-}
 case "$component" in
 "" | -h | --help) usage ;;
-clients | sdk | core | membrane | web-ui | python | otterdesk)
+clients | web-ui-server | sdk | motifs | skills-wasm | core | membrane | web-ui | python | otterdesk)
   shift
   exec bash "$scripts/publish/$component.sh" "$@"
   ;;

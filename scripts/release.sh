@@ -28,6 +28,7 @@ REPOSITORIES=(
   mn-client-support
   mn-docs
   mn-motifs
+  mn-sdk
   mn-skills
   MirrorNeuron
   Membrane
@@ -45,12 +46,18 @@ Create a complete multi-repository release:
   1. verify all release worktrees are clean and synchronized with main;
   2. update package versions and installer defaults, then snapshot support;
   3. create local annotated release tags, then build, publish, and verify all
-     Wasm clients, notarized mirrorneuron-pc-use, Python, Web UI, Core, and Membrane artifacts in Google Artifact Registry;
+     Wasm clients, the web UI proxy, mn-sdk binaries, mn-motifs, mn-skills-wasm,
+     notarized mirrorneuron-pc-use, Python, Web UI, Core, and Membrane artifacts
+     in Google Artifact Registry, skipping any artifact version already there;
   4. push the prepared tags only after GAR verification succeeds, without
      consuming or waiting for GitHub release workflow artifacts;
   5. update named blueprint pins and record the completed release.
 
-Resume phases: prepare, computer-use, python, clients, web-ui, membrane, core, tags, or finalize.
+Resume phases: prepare, computer-use, python, clients, sdk, motifs, skills-wasm,
+web-ui, membrane, core, tags, or finalize.
+
+For an update-only release that publishes just the changed components, each with
+its own version, use: scripts/release.sh changed [--plan | --apply].
 Resume only while the prepared package set remains compatible. An incompatible
 frozen package index requires a new aggregate release version.
 
@@ -174,11 +181,14 @@ phase_rank() {
   computer-use) printf '1' ;;
   python) printf '2' ;;
   clients) printf '3' ;;
-  web-ui) printf '4' ;;
-  membrane) printf '5' ;;
-  core) printf '6' ;;
-  tags) printf '7' ;;
-  finalize) printf '8' ;;
+  sdk) printf '4' ;;
+  motifs) printf '5' ;;
+  skills-wasm) printf '6' ;;
+  web-ui) printf '7' ;;
+  membrane) printf '8' ;;
+  core) printf '9' ;;
+  tags) printf '10' ;;
+  finalize) printf '11' ;;
   *) die "Unknown release phase: $1" ;;
   esac
 }
@@ -334,13 +344,34 @@ publish_and_verify_gar() {
       --project "$PROJECT" \
       --location "$LOCATION" \
       --repository "$PYTHON_REPOSITORY" \
-      --apply \
-      --no-prune
+      --apply
   fi
 
   if should_run_phase clients; then
     CURRENT_PHASE="clients"
     "${SCRIPT_DIR}/publish.sh" clients --version "$TAG" --project "$PROJECT" --location "$LOCATION" --from-tag --apply
+    generic_version_published mn-web-ui-server "$TAG" ||
+      "${SCRIPT_DIR}/publish.sh" web-ui-server --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
+  fi
+
+  if should_run_phase sdk; then
+    CURRENT_PHASE="sdk"
+    # mn-sdk keeps its own version line; publish its binaries only when that version is new.
+    sdk_tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' "${WORKSPACE_ROOT}/mn-sdk/python/pyproject.toml" | head -n 1)"
+    generic_version_published mn-sdk "$sdk_tag" ||
+      "${SCRIPT_DIR}/publish.sh" sdk --version "$sdk_tag" --project "$PROJECT" --location "$LOCATION" --apply
+  fi
+
+  if should_run_phase motifs; then
+    CURRENT_PHASE="motifs"
+    generic_version_published mn-motifs "$TAG" ||
+      "${SCRIPT_DIR}/publish.sh" motifs --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
+  fi
+
+  if should_run_phase skills-wasm; then
+    CURRENT_PHASE="skills-wasm"
+    generic_version_published mn-skills-wasm "$TAG" ||
+      "${SCRIPT_DIR}/publish.sh" skills-wasm --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
   fi
 
   if should_run_phase web-ui; then
@@ -411,9 +442,19 @@ update_installer_pins() {
   local setting
   for setting in MN_DEFAULT_CORE_VERSION MN_DEFAULT_WEB_UI_VERSION MN_DEFAULT_CLIENT_VERSION MN_DEFAULT_CLI_VERSION MN_DEFAULT_API_VERSION \
     MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION MN_DEFAULT_MEMBRANE_CONTEXT_ENGINE_VERSION \
+    MN_DEFAULT_MOTIFS_VERSION MN_DEFAULT_SKILLS_WASM_VERSION \
     MN_DEFAULT_INSTALL_VERSION MN_DEFAULT_INSTALL_SUPPORT_VERSION; do
     set_installer_default_version "$setting" "$TAG"
   done
+  # mn-sdk is versioned by its own project, not by the aggregate tag.
+  set_installer_default_version MN_DEFAULT_SDK_VERSION \
+    "v$(sed -n 's/^version = "\(.*\)"$/\1/p' "${WORKSPACE_ROOT}/mn-sdk/python/pyproject.toml" | head -n 1)"
+}
+
+# True when GAR generic PACKAGE already holds VERSION. Published versions are immutable.
+generic_version_published() {
+  gcloud artifacts versions describe "$2" --package="$1" --repository=mirrorneuron-binaries \
+    --project="$PROJECT" --location="$LOCATION" >/dev/null 2>&1
 }
 
 update_post_release_pins() {
@@ -422,7 +463,9 @@ update_post_release_pins() {
 
 ## ${TAG} -- $(date +%F)
 
-- GAR generic: mn-cli, mn-api and mn-client-support Wasm components at ${TAG}.
+- GAR generic: mn-cli, mn-api and mn-client-support Wasm components and the
+  mn-web-ui-server proxy at ${TAG}; mn-motifs and mn-skills-wasm at ${TAG};
+  mn-sdk native binaries at the mn-sdk version in install.sh.
 - GAR npm: mirrorneuron-web-ui@${VERSION} in ${NPM_REPOSITORY}.
 - GAR Python: all packages in package-index/python-packages.toml.
 - GAR generic: signed, notarized mirrorneuron-pc-use for macOS arm64 and x86_64;
@@ -586,7 +629,8 @@ else
   bash "${SCRIPT_DIR}/release/check-runtime.sh" --two-runtimes
 fi
 
-if should_run_phase computer-use || should_run_phase python || should_run_phase clients || should_run_phase web-ui ||
+if should_run_phase computer-use || should_run_phase python || should_run_phase clients || should_run_phase sdk ||
+  should_run_phase motifs || should_run_phase skills-wasm || should_run_phase web-ui ||
   should_run_phase membrane || should_run_phase core; then
   publish_and_verify_gar
 fi

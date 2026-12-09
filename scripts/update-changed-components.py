@@ -20,7 +20,10 @@ import tomllib
 from urllib.parse import unquote
 
 SCRIPTS = Path(__file__).resolve().parent
-WEBSITE = Path("/Users/homer/Projects/mn-website")
+# The public website checkout sits beside the workspace unless MN_WEBSITE_DIR says otherwise.
+WEBSITE = Path(
+    os.environ.get("MN_WEBSITE_DIR", SCRIPTS.parent.parent.parent / "mn-website")
+)
 INSTALL_SCRIPTS = ("install.sh", "uninstall.sh")
 DOCKER_PACKAGES = {
     "core": "mirror-neuron-core",
@@ -82,6 +85,29 @@ def component_changed(repo, tag, recorded):
     return tree != baseline, tree
 
 
+def first_or_changed(repo, tag, recorded):
+    """Like component_changed, for artifacts that may never have been published.
+
+    Returns (changed, tree, first). With no recorded tree and no tag for the
+    current pin, the pin itself is the first release of the artifact.
+    """
+    if not recorded and subprocess.run(
+        ["git", "-C", repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{tree}}"],
+        stdout=subprocess.DEVNULL,
+    ).returncode:
+        return True, git(repo, "rev-parse", "HEAD^{tree}"), True
+    changed, tree = component_changed(repo, tag, recorded)
+    return changed, tree, False
+
+
+# Generic packages that advance by a patch release whenever their repository changes.
+VERSIONED_GENERIC = {
+    "motifs": ("mn-motifs", "MN_DEFAULT_MOTIFS_VERSION"),
+    "skills-wasm": ("mn-skills", "MN_DEFAULT_SKILLS_WASM_VERSION"),
+}
+GENERIC_KINDS = ("clients", "sdk", *VERSIONED_GENERIC)
+
+
 CLIENT_REPOS = ("mn-client-support", "mn-cli", "mn-api")
 CLIENT_SETTINGS = (
     "MN_DEFAULT_CLIENT_VERSION",
@@ -141,6 +167,43 @@ def plan(workspace, only):
                 dict(kind=kind, repo=name, version=target, previous=tag, tree=tree)
             )
             manifest[f"{kind}:{target}"] = {"tree": tree}
+    for kind, (name, setting) in VERSIONED_GENERIC.items():
+        if kind not in only:
+            continue
+        tag = default(source, setting)
+        changed, tree, first = first_or_changed(
+            workspace / name, tag, manifest.get(f"{kind}:{tag}")
+        )
+        if changed:
+            target = tag if first else "v" + inventory.patch_version(tag[1:])
+            components.append(
+                dict(kind=kind, repo=name, version=target, previous=tag, tree=tree)
+            )
+            manifest[f"{kind}:{target}"] = {"tree": tree}
+    sdk_repos = set()
+    if "sdk" in only:
+        # mn-sdk owns its version: the wheel (Python index, auto_version = false)
+        # and the native binaries (generic mn-sdk) move together on a bump.
+        sdk_repos.add("mn-sdk")
+        tag = default(source, "MN_DEFAULT_SDK_VERSION")
+        declared = "v" + tomllib.loads(
+            (workspace / "mn-sdk/python/pyproject.toml").read_text()
+        )["project"]["version"]
+        if declared != tag:
+            if "python" not in only:
+                raise RuntimeError(
+                    f"mn-sdk {declared} also publishes its wheel; include python in --only."
+                )
+            components.append(
+                dict(
+                    kind="sdk",
+                    repo="mn-sdk",
+                    version=declared,
+                    previous=tag,
+                    tree=git(workspace / "mn-sdk", "rev-parse", "HEAD^{tree}"),
+                )
+            )
+            manifest[f"sdk:{declared}"] = {"tree": components[-1]["tree"]}
     client_repos = set()
     if "clients" in only:
         client_repos.update(CLIENT_REPOS)
@@ -195,6 +258,8 @@ def plan(workspace, only):
     repos = sorted(
         ({Path(p["path"]).parts[0] for p in packages} if "python" in only else set())
         | {name for kind, name, _ in definitions if kind in only}
+        | {name for kind, (name, _) in VERSIONED_GENERIC.items() if kind in only}
+        | sdk_repos
         | client_repos
     )
     heads = {name: git(workspace / name, "rev-parse", "HEAD") for name in repos}
@@ -224,6 +289,12 @@ def plan(workspace, only):
         if component["kind"] == "clients":
             for setting in CLIENT_SETTINGS:
                 installer = pin(installer, setting, component["version"])
+        if component["kind"] in VERSIONED_GENERIC:
+            installer = pin(
+                installer, VERSIONED_GENERIC[component["kind"]][1], component["version"]
+            )
+        if component["kind"] == "sdk":
+            installer = pin(installer, "MN_DEFAULT_SDK_VERSION", component["version"])
         if component["kind"] == "web-ui":
             installer = pin(
                 installer, "MN_DEFAULT_WEB_UI_VERSION", component["version"]
@@ -679,6 +750,51 @@ def publish_component(args, workspace, component, directory):
                     "MN_WASM_ARTIFACT_CACHE": str(directory / "wasm-client-artifacts"),
                 },
             )
+            # The native web UI proxy is built from mn-api, so it shares the API version.
+            run(
+                "bash",
+                SCRIPTS / "publish.sh",
+                "web-ui-server",
+                "--version",
+                component["version"],
+                "--project",
+                args.project,
+                "--location",
+                args.location,
+                "--repository",
+                args.client_repository,
+                "--source-root",
+                staging,
+                "--apply",
+                env={**os.environ, "MN_GCLOUD_BIN": args.gcloud},
+            )
+            return
+        if kind in VERSIONED_GENERIC or kind == "sdk":
+            env = {
+                **os.environ,
+                "MN_GCLOUD_BIN": args.gcloud,
+                "MN_MOTIFS_SOURCE_ROOT": str(workspace),
+                "MN_SKILLS_SOURCE_ROOT": str(workspace),
+                "MN_SDK_SOURCE_ROOT": str(workspace),
+            }
+            command = [
+                "bash",
+                SCRIPTS / "publish.sh",
+                kind,
+                "--version",
+                component["version"],
+                "--project",
+                args.project,
+                "--location",
+                args.location,
+                "--repository",
+                args.client_repository,
+                "--apply",
+            ]
+            if kind != "sdk":
+                # Build exactly the commit that was planned, never a same-named aggregate tag.
+                command += ["--ref", git(workspace / component["repo"], "rev-parse", "HEAD")]
+            run(*command, env=env)
             return
         target = Path(staging) / "source"
         stage_repository(workspace / component["repo"], target)
@@ -1190,8 +1306,8 @@ def main():
     parser.add_argument(
         "--only",
         nargs="+",
-        choices=["python", "clients", "web-ui", "core", "membrane"],
-        default=["python", "clients", "web-ui", "core", "membrane"],
+        choices=["python", "clients", "web-ui", "core", "membrane", *VERSIONED_GENERIC, "sdk"],
+        default=["python", "clients", "web-ui", "core", "membrane", *VERSIONED_GENERIC, "sdk"],
         help="Limit changed component types.",
     )
     parser.add_argument("--workspace-root", type=Path, default=SCRIPTS.parent.parent)
@@ -1293,11 +1409,12 @@ def update(args, workspace, cache):
             flush=True,
         )
     for component in planned["components"]:
-        action = (
-            f"{component['previous']} -> {component['version']}"
-            if component["kind"] in ("web-ui", "clients")
-            else f"repair {component['version']} from HEAD"
-        )
+        if component["kind"] in DOCKER_PACKAGES:
+            action = f"repair {component['version']} from HEAD"
+        elif component["previous"] == component["version"]:
+            action = f"first release {component['version']}"
+        else:
+            action = f"{component['previous']} -> {component['version']}"
         print(f"==> {component['kind']}: {action}", flush=True)
     for repo in planned["dirty"]:
         print(
@@ -1328,7 +1445,7 @@ def update(args, workspace, cache):
     required = ["PYTHON"] if planned["packages"] else []
     if any(c["kind"] == "web-ui" for c in planned["components"]):
         required.append("NPM")
-    if any(c["kind"] == "clients" for c in planned["components"]):
+    if any(c["kind"] in GENERIC_KINDS for c in planned["components"]):
         required.append("GENERIC")
     if any(c["kind"] in DOCKER_PACKAGES for c in planned["components"]):
         required.append("DOCKER")
