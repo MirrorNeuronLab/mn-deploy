@@ -158,6 +158,12 @@ build_clients() (
   trap 'rm -rf "$stage"' EXIT
   target=${CARGO_TARGET_DIR:-$root/mn-client-support/target}
   engine=${MN_WASMTIME_BIN:-wasmtime}
+  # mn-api compiles SQLite with the WASI SDK. Reuse the developer setup's pinned
+  # SDK (downloaded and checksum-verified once) when none is configured.
+  if [ -z "${CC_wasm32_wasip2:-}${WASI_SDK_PATH:-}" ] && ! command -v wasm32-wasip2-clang >/dev/null; then
+    WASI_SDK_PATH=$("$scripts/dev/prepare-dev-toolchain.sh" --wasi-only)
+    export WASI_SDK_PATH
+  fi
   for repo in mn-client-support mn-cli mn-api; do
     command=$repo
     [ "$repo" != mn-cli ] || command=mn
