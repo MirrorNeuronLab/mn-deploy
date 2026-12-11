@@ -77,6 +77,11 @@ is `podman_not_running` and `running` is JSON `null`.
 
 ## Install Modes
 
+SDK wheel dependency installation uses the configured MirrorNeuron Python index
+and the additional dependency index, which defaults to `https://pypi.org/simple`.
+This applies to local and GitHub source builds as well as release installs;
+`MN_PIP_EXTRA_INDEX_URL` and `MN_PYTHON_EXTRA_INDEX_URL` override that default.
+
 The installer supports:
 
 - `binary`: install released artifacts and packages, using versioned support;

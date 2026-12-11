@@ -1449,9 +1449,7 @@ function mn_install_sdk_environment() (
   set -e
   if [ "$context" = Y ]; then extras+=",context"; fi
   local -a index_args=(--index-url "$(mn_python_index_url)")
-  if [ -n "${MN_PIP_EXTRA_INDEX_URL:-${MN_PYTHON_EXTRA_INDEX_URL:-}}" ]; then
-    index_args+=(--extra-index-url "${MN_PIP_EXTRA_INDEX_URL:-$MN_PYTHON_EXTRA_INDEX_URL}")
-  fi
+  index_args+=(--extra-index-url "${MN_PIP_EXTRA_INDEX_URL:-${MN_PYTHON_EXTRA_INDEX_URL:-https://pypi.org/simple}}")
   "$VENV_DIR/bin/python" -m pip install "${index_args[@]}" "${wheel}[${extras}]" || exit 1
   # Core's Python worker bridge installs this same wheel on the selected node.
   mkdir -p "$wheel_root" || exit 1
