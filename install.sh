@@ -1428,6 +1428,18 @@ function mn_linux_worker_target() {
   esac
 }
 
+function mn_python_index_url() {
+  if [ -n "${MN_PIP_INDEX_URL:-${MN_PYTHON_INDEX_URL:-}}" ]; then
+    printf '%s\n' "${MN_PIP_INDEX_URL:-$MN_PYTHON_INDEX_URL}"
+  elif [ -n "${MN_GAR_PROJECT:-}" ]; then
+    printf 'https://%s-python.pkg.dev/%s/%s/simple/\n' \
+      "${MN_GAR_LOCATION:-$MN_DEFAULT_PYTHON_GAR_LOCATION}" "$MN_GAR_PROJECT" \
+      "${MN_GAR_REPOSITORY:-$MN_DEFAULT_PYTHON_GAR_REPOSITORY}"
+  else
+    printf '%s\n' "$MN_DEFAULT_PIP_INDEX_URL"
+  fi
+}
+
 # Install the mn-sdk authoring wheel into $VENV_DIR and register the worker
 # wheel, agent catalog and first-party providers. The native host binaries
 # must already be in $VENV_DIR/bin.
@@ -1436,7 +1448,11 @@ function mn_install_sdk_environment() (
   local extras=source-providers wheel_root="$VENV_DIR/share/mn-sdk/wheels"
   set -e
   if [ "$context" = Y ]; then extras+=",context"; fi
-  "$VENV_DIR/bin/python" -m pip install "${wheel}[${extras}]" || exit 1
+  local -a index_args=(--index-url "$(mn_python_index_url)")
+  if [ -n "${MN_PIP_EXTRA_INDEX_URL:-${MN_PYTHON_EXTRA_INDEX_URL:-}}" ]; then
+    index_args+=(--extra-index-url "${MN_PIP_EXTRA_INDEX_URL:-$MN_PYTHON_EXTRA_INDEX_URL}")
+  fi
+  "$VENV_DIR/bin/python" -m pip install "${index_args[@]}" "${wheel}[${extras}]" || exit 1
   # Core's Python worker bridge installs this same wheel on the selected node.
   mkdir -p "$wheel_root" || exit 1
   install -m 644 "$wheel" "$wheel_root/${wheel##*/}" || exit 1
@@ -1509,7 +1525,7 @@ function mn_fetch_sdk_wheel() {
   local version=$1 dir=$2 wheel
   wheel="$dir/mn_sdk-${version#v}-py3-none-any.whl"
   if "$VENV_DIR/bin/python" -m pip download --quiet --no-deps --only-binary=:all: --dest "$dir" \
-    --index-url "${MN_PIP_INDEX_URL:-${MN_PYTHON_INDEX_URL:-$MN_DEFAULT_PIP_INDEX_URL}}" \
+    --index-url "$(mn_python_index_url)" \
     "mn-sdk==${version#v}" >/dev/null 2>&1 && [ -f "$wheel" ]; then
     printf '%s\n' "$wheel"
     return
@@ -3815,7 +3831,7 @@ MN_CONNECT_URL=${MN_CONNECT_URL:-}
 MN_MOTIFS_ROOT=${runtime_motifs_root}
 MN_SKILLS_ROOT=${runtime_skills_root}
 MN_PACKAGE_INDEX_FILE=${runtime_package_index}
-MN_PIP_INDEX_URL=${MN_PIP_INDEX_URL:-${MN_PYTHON_INDEX_URL:-${MN_DEFAULT_PIP_INDEX_URL}}}
+MN_PIP_INDEX_URL=$(mn_python_index_url)
 MN_PIP_EXTRA_INDEX_URL=${MN_PIP_EXTRA_INDEX_URL:-${MN_PYTHON_EXTRA_INDEX_URL:-https://pypi.org/simple}}
 MN_SKILLS_WASM_VERSION=${SKILLS_WASM_INSTALL_VERSION:-${MN_DEFAULT_SKILLS_WASM_VERSION}}
 MN_SKILLS_WASM_BASE_URL=${MN_SKILLS_WASM_BASE_URL:-https://artifactregistry.googleapis.com/download/v1/projects/${MN_GAR_PROJECT:-${MN_DEFAULT_CORE_GAR_PROJECT}}/locations/${MN_GAR_LOCATION:-${MN_DEFAULT_CORE_GAR_LOCATION}}/repositories/mirrorneuron-binaries/files/mn-skills-wasm%3A${SKILLS_WASM_INSTALL_VERSION:-${MN_DEFAULT_SKILLS_WASM_VERSION}}%3A}

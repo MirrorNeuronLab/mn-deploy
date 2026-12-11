@@ -47,6 +47,15 @@ binary_default = false
 source_hash = "v2:90aab8f67ff87b8fbee3e454b1f98af50ba9177d86fe25dfb038e635d8107f3f"
 
 [[packages]]
+name = "mirrorneuron-email-archive-skill"
+path = "mn-skills/email_archive_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:2b917fa7b0210ca9139bf7e255adf896e87ccb605b8fa8a85066cdfde5b727bf"
+
+[[packages]]
 name = "mirrorneuron-evidence-engine-skill"
 path = "mn-skills/evidence_engine_skill"
 publish_group = "skill"
