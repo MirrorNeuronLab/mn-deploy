@@ -96,7 +96,7 @@ def test_membrane_cross_build_matches_the_engine_image():
     rust = next(line for line in original.splitlines() if "/rust:" in line)
     assert rust.split()[1] in cross
     for line in original.splitlines():
-        if line.startswith("COPY mn-context-engine/"):
+        if line.startswith("COPY membrane"):
             assert line in cross
 
 

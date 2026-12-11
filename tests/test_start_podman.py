@@ -504,7 +504,7 @@ def test_reset_preserves_data_when_podman_is_unusable(tmp_path, options, error):
         "mn-api/Cargo.toml",
         "mn-client-support/Cargo.toml",
         "Membrane/Dockerfile",
-        "Membrane/mn-context-engine/Cargo.toml",
+        "Membrane/membrane/crates/grpc/Cargo.toml",
     ):
         path = workspace / name
         path.parent.mkdir(parents=True, exist_ok=True)

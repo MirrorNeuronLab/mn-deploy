@@ -275,7 +275,7 @@ prepare_binary_artifacts() {
     return
   fi
 
-  [ -d "$MEMBRANE_DIR/mn-context-engine" ] || die "Membrane Rust crate was not found under: $MEMBRANE_DIR"
+  [ -f "$MEMBRANE_DIR/membrane/crates/grpc/Cargo.toml" ] || die "Membrane Rust workspace was not found under: $MEMBRANE_DIR"
 
   local suffix package_name package_root package_dir artifact_dir binary_path checksum_file
   suffix="$(host_package_suffix)"
@@ -283,13 +283,13 @@ prepare_binary_artifacts() {
   package_root="${DIST_DIR}/package"
   package_dir="${package_root}/${package_name}"
   artifact_dir="${DIST_DIR}/binary"
-  binary_path="${MEMBRANE_DIR}/mn-context-engine/target/release/mn-context-engine"
+  binary_path="${MEMBRANE_DIR}/membrane/target/release/mn-context-engine"
   checksum_file="${artifact_dir}/membrane-${version_tag}-SHA256SUMS.txt"
 
   if [ "$APPLY" = "Y" ]; then
-    "$CARGO_BIN" build --release --locked --manifest-path "${MEMBRANE_DIR}/mn-context-engine/Cargo.toml"
+    "$CARGO_BIN" build --release --locked --manifest-path "${MEMBRANE_DIR}/membrane/Cargo.toml" -p membrane-engine --bin mn-context-engine
   else
-    run_or_echo "$CARGO_BIN" build --release --locked --manifest-path "${MEMBRANE_DIR}/mn-context-engine/Cargo.toml"
+    run_or_echo "$CARGO_BIN" build --release --locked --manifest-path "${MEMBRANE_DIR}/membrane/Cargo.toml" -p membrane-engine --bin mn-context-engine
   fi
 
   if [ "$APPLY" = "Y" ] && [ ! -x "$binary_path" ]; then

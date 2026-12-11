@@ -8,7 +8,7 @@ FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.91-bookworm AS builder
 ARG DEBIAN_MIRROR
 ARG TARGETARCH
 
-WORKDIR /workspace/mn-context-engine
+WORKDIR /workspace/membrane
 
 RUN case "$TARGETARCH" in \
       amd64) echo "x86_64-unknown-linux-gnu x86-64-linux-gnu x86_64-linux-gnu" ;; \
@@ -22,15 +22,15 @@ RUN case "$TARGETARCH" in \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add "$triple"
 
-COPY mn-context-engine/Cargo.toml mn-context-engine/Cargo.lock mn-context-engine/build.rs ./
-COPY mn-context-engine/proto ./proto
-COPY mn-context-engine/src ./src
+# Cargo resolves the whole workspace, so every member's sources are copied;
+# only the engine is built.
+COPY membrane ./
 
 RUN read -r triple package gnu < /tmp/target \
     && key=$(echo "$triple" | tr '-' '_') \
     && upper=$(echo "$key" | tr '[:lower:]' '[:upper:]') \
     && export "CC_$key=$gnu-gcc" "CXX_$key=$gnu-g++" "AR_$key=$gnu-ar" "CARGO_TARGET_${upper}_LINKER=$gnu-gcc" \
-    && CARGO_BUILD_JOBS=2 cargo build --release --locked --target "$triple" \
+    && CARGO_BUILD_JOBS=2 cargo build --release --locked -p membrane-engine --bin mn-context-engine --target "$triple" \
     && mkdir -p target/release \
     && cp "target/$triple/release/mn-context-engine" target/release/
 
@@ -38,7 +38,7 @@ RUN read -r triple package gnu < /tmp/target \
 # interpreter or package manager is needed at runtime.
 FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
-COPY --from=builder /workspace/mn-context-engine/target/release/mn-context-engine /usr/local/bin/mn-context-engine
+COPY --from=builder /workspace/membrane/target/release/mn-context-engine /usr/local/bin/mn-context-engine
 
 ENV MN_CONTEXT_ADDR=0.0.0.0:50052 \
     MN_CONTEXT_MODEL_COMPRESSION_ENABLED=false \

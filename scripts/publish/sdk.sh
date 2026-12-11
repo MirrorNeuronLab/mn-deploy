@@ -96,8 +96,11 @@ build_release() {
   # Linux hosts and workers share Core's Debian baseline, so one glibc floor
   # covers both. The x86_64 build cross-links from the arm64 container.
   rust_version=$(rustc --version | awk '{print $2}')
+  # mn-sdk's membrane-host builds Membrane's native host from the sibling
+  # checkout (../Membrane), so mount it where that relative path resolves.
   podman run --rm --platform linux/arm64 --security-opt label=disable \
-    --volume "$sdk:/src:ro" --volume "$out:/output:rw" --workdir /src/rust \
+    --volume "$sdk:/src:ro" --volume "$workspace/Membrane:/Membrane:ro" \
+    --volume "$out:/output:rw" --workdir /src/rust \
     --env CARGO_TARGET_DIR=/tmp/target \
     --env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
     --env CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc \

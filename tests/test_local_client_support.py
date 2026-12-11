@@ -118,7 +118,7 @@ def local_install(tmp_path):
         "mn-sdk/rust/Cargo.toml",
         "mn-sdk/python/pyproject.toml",
         "Membrane/Dockerfile",
-        "Membrane/mn-context-engine/Cargo.toml",
+        "Membrane/membrane/crates/grpc/Cargo.toml",
     ):
         path = workspace / name
         path.parent.mkdir(parents=True, exist_ok=True)

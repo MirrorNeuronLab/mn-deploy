@@ -320,8 +320,8 @@ function mn_validate_membrane_build() {
     fi
   done
   source_dir="${MN_MEMBRANE_DIR:-$(mn_script_dir)/../Membrane}"
-  if [ ! -f "$source_dir/Dockerfile" ] || [ ! -f "$source_dir/mn-context-engine/Cargo.toml" ]; then
-    printf 'error: --build-membrane requires a local Membrane checkout containing Dockerfile and mn-context-engine/Cargo.toml: %s\n' "$source_dir" >&3
+  if [ ! -f "$source_dir/Dockerfile" ] || [ ! -f "$source_dir/membrane/crates/grpc/Cargo.toml" ]; then
+    printf 'error: --build-membrane requires a local Membrane checkout containing Dockerfile and membrane/crates/grpc/Cargo.toml: %s\n' "$source_dir" >&3
     printf 'Set MN_MEMBRANE_DIR to the local source directory.\n' >&3
     return 1
   fi
