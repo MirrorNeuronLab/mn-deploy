@@ -111,6 +111,7 @@ function mn_configure_install_mode() {
 function mn_install_sdk() (
   local checkout=$1 motifs_root=$2 skills_root=$3 context=$4 manifest
   manifest="$(mn_sdk_manifest "$checkout")" || return 1
+  mn_require_cargo || return 1
   # Cargo output is kept between installs. Cargo rebuilds only what changed.
   local cache="${INSTALL_DIR:-${MN_HOME:-$HOME/.mn}}/cache"
   if [ "$MN_REBUILD" = Y ]; then

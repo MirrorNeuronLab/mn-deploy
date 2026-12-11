@@ -65,9 +65,14 @@ def test_source_sdk_install_uses_dependency_index(tmp_path, overrides, expected)
     environment.update(overrides, PIP_CALLS=str(calls))
     result = subprocess.run(
         [
-            "bash", "-c",
+            "bash",
+            "-c",
             'source "$1"; VENV_DIR="$2"; mn_install_sdk_environment "$3" "$4" "" Y',
-            "test-sdk", str(INSTALLER), str(venv), str(wheel), str(motifs),
+            "test-sdk",
+            str(INSTALLER),
+            str(venv),
+            str(wheel),
+            str(motifs),
         ],
         env=environment,
         text=True,
@@ -82,3 +87,41 @@ def test_source_sdk_install_uses_dependency_index(tmp_path, overrides, expected)
     assert install[install.index("--extra-index-url") + 1] == expected
     assert install[-1] == f"{wheel}[source-providers,context]"
     assert (venv / "share/mn-sdk/wheels/worker-wheel").read_text().strip() == wheel.name
+
+
+@pytest.mark.parametrize("custom_cargo_home", [False, True])
+def test_sdk_build_finds_cargo_outside_the_callers_path(tmp_path, custom_cargo_home):
+    checkout = tmp_path / "mn-sdk"
+    checkout.mkdir()
+    (checkout / "Cargo.toml").touch()
+    cargo_home = tmp_path / ("cargo home" if custom_cargo_home else ".cargo")
+    cargo = cargo_home / "bin/cargo"
+    cargo.parent.mkdir(parents=True)
+    cargo.write_text('#!/bin/sh\nprintf "%s\\n" "$*" > "$CARGO_CALLS"\nexit 17\n')
+    cargo.chmod(0o755)
+    calls = tmp_path / "cargo-calls"
+    environment = {
+        "HOME": str(tmp_path),
+        "PATH": "/usr/bin:/bin",
+        "CARGO_CALLS": str(calls),
+    }
+    if custom_cargo_home:
+        environment["CARGO_HOME"] = str(cargo_home)
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'source "$1"; mn_install_sdk "$2" "" "" Y',
+            "test-sdk",
+            str(INSTALLER),
+            str(checkout),
+        ],
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    # Stop at the compiler boundary; no runtime or package installation occurs.
+    assert result.returncode != 0
+    assert calls.is_file(), result.stdout + result.stderr
+    assert calls.read_text().startswith("build --locked --release ")

@@ -96,6 +96,8 @@ overrides take precedence over the shared release version only for their named
 component.
 
 The developer installer finds Cargo on `PATH` or under `${CARGO_HOME:-$HOME/.cargo}/bin`.
+The SDK build resolves it in its own process, since client staging runs in a
+subshell and cannot update the parent installer's `PATH`.
 It uses the WASI SDK to build SQLite for the API. Developer setup verifies and caches
 the pinned host SDK for Linux and macOS when the API needs a compiler. If the sibling `mn-client-support`
 path is absent, it clones the Rust `main` branch into the workspace. An
