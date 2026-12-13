@@ -61,6 +61,15 @@ wait for the API and try one restart if a running machine continues to refuse
 connections. An unreachable machine after recovery blocks runtime installation
 and cleanup. Developer setup and installation can initialize a new machine.
 
+Podman startup queries have a five-second deadline. Machine start has a
+120-second deadline and recovery stop has a 60-second deadline. A timed-out
+start fails even if machine inspection reports `running`: a VM in Linux
+emergency mode cannot serve the API. Startup progress is visible without
+`--verbose`; reset also reports its prerequisite, Podman, and ownership checks
+before cleanup. Startup failure preserves runtime data and reports the command
+output with a request to inspect the VM console log. These deadlines require
+neither GNU `timeout` nor an existing Python environment.
+
 After runtime cleanup on macOS, `uninstall.sh` stops the selected local
 Podman machine if its rootless and rootful container stores are both empty.
 Any remaining container, including a build container, keeps the machine

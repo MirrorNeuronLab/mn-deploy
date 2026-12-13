@@ -409,12 +409,57 @@ function mn_install_podman_cli() {
   return 1
 }
 
+# Podman's remote client and machine startup can wait forever when a VM fails
+# to boot. Use a Bash 3.2 watchdog; macOS does not ship GNU timeout, and Python
+# may not have been installed yet. Keep this helper in sync with uninstall.sh.
+function mn_podman_with_timeout() (
+  local limit="$1" command_pid="" timer_pid="" status=0
+  shift
+  mn_podman_deadline="$(mktemp -d "${TMPDIR:-/tmp}/mn-podman-timeout.XXXXXXXX")" || return 1
+  trap '[ -z "$command_pid" ] || kill -TERM "$command_pid" 2>/dev/null || true
+        [ -z "$timer_pid" ] || { kill -TERM "$timer_pid" 2>/dev/null || true; wait "$timer_pid" 2>/dev/null || true; }
+        rm -rf -- "$mn_podman_deadline"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  podman "$@" </dev/null &
+  command_pid=$!
+  (
+    # Background sleep lets the shell handle cancellation immediately. Close
+    # the UI descriptor too, so no timer holds a caller's captured output open.
+    sleeper=""
+    trap '[ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null || true' EXIT
+    trap 'exit 0' INT TERM
+    sleep "$limit" &
+    sleeper=$!
+    wait "$sleeper" || exit 0
+    : >"$mn_podman_deadline/expired"
+    kill -TERM "$command_pid" 2>/dev/null || exit 0
+    sleep 1 &
+    sleeper=$!
+    wait "$sleeper" || exit 0
+    kill -KILL "$command_pid" 2>/dev/null || true
+  ) </dev/null >/dev/null 2>&1 3>&- &
+  timer_pid=$!
+  wait "$command_pid" || status=$?
+  command_pid=""
+  kill -TERM "$timer_pid" 2>/dev/null || true
+  wait "$timer_pid" 2>/dev/null || true
+  timer_pid=""
+  if [ -f "$mn_podman_deadline/expired" ]; then
+    printf 'Podman command timed out after %ss: podman %s\n' "$limit" "$*" >&2
+    return 124
+  fi
+  return "$status"
+)
+
+function mn_podman_query() { mn_podman_with_timeout 5 "$@"; }
+
 # Bind mounts are resolved by the engine. On a Mac this is the socket inside
 # the Podman machine, even though the client connects via a forwarded socket.
 function mn_resolve_podman_socket() {
   local socket_path="${PODMAN_HOST_SOCKET:-}"
   if [ -z "$socket_path" ]; then
-    socket_path="$(podman info --format '{{.Host.RemoteSocket.Path}}')" || return 1
+    socket_path="$(mn_podman_query info --format '{{.Host.RemoteSocket.Path}}')" || return 1
   fi
   socket_path="${socket_path#unix://}"
   if [[ "$socket_path" != /* || "$socket_path" == *:* ||
@@ -428,7 +473,7 @@ function mn_resolve_podman_socket() {
 # Keep these machine helpers in sync with uninstall.sh, which ships separately.
 function mn_podman_connection_machine() {
   local connections
-  connections="$(podman system connection list --format '{{.Default}} {{.IsMachine}} {{.Name}} {{.URI}}')" || return 1
+  connections="$(mn_podman_query system connection list --format '{{.Default}} {{.IsMachine}} {{.Name}} {{.URI}}')" || return 1
   awk -v selected="${CONTAINER_CONNECTION:-}" '
     (selected == "" ? $1 == "true" : $3 == selected) {
       if ($2 != "true") exit 1
@@ -442,36 +487,43 @@ function mn_podman_connection_machine() {
 }
 
 function mn_boot_podman_machine() {
-  local machine="$1" output
-  print_step "Starting Podman machine $machine"
+  local machine="$1" output status
+  printf '==> Starting Podman machine %s (up to 120s)\n' "$machine" >&3
   # Detach stdin so Podman cannot prompt to change the default connection.
-  if output="$(podman machine start "$machine" </dev/null 2>&1)"; then
+  if output="$(mn_podman_with_timeout 120 machine start "$machine" 2>&1)"; then
     if [ "${MN_INSTALL_VERBOSE:-N}" = Y ]; then printf '%s\n' "$output" >&3; fi
     return 0
+  else
+    status=$?
   fi
 
   # Another process may have started the machine after the first inspect.
-  case "$(podman machine inspect --format '{{.State}}' "$machine" 2>/dev/null)" in
-  running | starting) return 0 ;;
-  esac
+  # A timed-out start can report running even if Linux entered emergency mode.
+  if [ "$status" -ne 124 ]; then
+    case "$(mn_podman_query machine inspect --format '{{.State}}' "$machine" 2>/dev/null)" in
+    running | starting) return 0 ;;
+    esac
+  fi
   printf '%s\n' "$output" >&2
   print_error "Could not start Podman machine $machine. Check the Podman output and retry."
+  printf 'Next: inspect the Podman VM console log for boot errors. Repair the VM before retrying; do not remove it if its images or volumes must be preserved.\n' >&3
   return 1
 }
 
 function mn_wait_for_podman_api() {
-  local attempt
+  local attempt status
   # The VM can be running before its API is reachable.
   for attempt in {1..11}; do
-    if podman info >/dev/null 2>&1; then return 0; fi
+    if mn_podman_query info >/dev/null 2>&1; then return 0; else status=$?; fi
+    [ "$status" -ne 124 ] || return 1
     if [ "$attempt" -lt 11 ]; then sleep 1; fi
   done
   return 1
 }
 
 function mn_start_podman_machine() {
-  local machine="$1" state info_error
-  if ! state="$(podman machine inspect --format '{{.State}}' "$machine")"; then
+  local machine="$1" state info_error=""
+  if ! state="$(mn_podman_query machine inspect --format '{{.State}}' "$machine")"; then
     print_error "Could not inspect Podman machine $machine. Check podman machine list."
     return 1
   fi
@@ -488,12 +540,12 @@ function mn_start_podman_machine() {
   # Check the current connection and state again in case another process
   # changed the target or the machine is still booting.
   if [ "$(mn_podman_connection_machine)" = "$machine" ] &&
-    [ "$(podman machine inspect --format '{{.State}}' "$machine")" = running ]; then
-    if info_error="$(LC_ALL=C podman info 2>&1 >/dev/null)"; then return 0; fi
+    [ "$(mn_podman_query machine inspect --format '{{.State}}' "$machine")" = running ]; then
+    if info_error="$(LC_ALL=C mn_podman_query info 2>&1 >/dev/null)"; then return 0; fi
     case "$info_error" in
     *"connect: connection refused"* | *"target machine actively refused it"*)
       print_warning "Restarting Podman machine $machine once after its API refused connections. This interrupts its containers."
-      if ! podman machine stop "$machine" </dev/null >/dev/null; then
+      if ! mn_podman_with_timeout 60 machine stop "$machine" >/dev/null; then
         print_error "Could not stop Podman machine $machine. Check the Podman output and retry."
         return 1
       fi
@@ -504,6 +556,7 @@ function mn_start_podman_machine() {
   fi
 
   print_error "Podman machine $machine is still unreachable."
+  [ -z "$info_error" ] || printf '%s\n' "$info_error" >&2
   printf 'Next: check podman info and podman machine inspect %q, then retry.\n' "$machine" >&3
   return 1
 }
@@ -517,13 +570,13 @@ function mn_start_podman() {
   host_os="$(uname -s)"
   case "$host_os" in
   Darwin | MINGW* | MSYS* | CYGWIN*)
-    if ! podman info >/dev/null 2>&1; then
+    if ! mn_podman_query info >/dev/null 2>&1; then
       if [ -n "${CONTAINER_HOST:-}" ] || ! machine="$(mn_podman_connection_machine)"; then
         print_error "The selected Podman connection is unreachable. Check it with podman info."
         return 1
       fi
       if [ -z "$machine" ]; then
-        machines="$(podman machine list --quiet)" || return 1
+        machines="$(mn_podman_query machine list --quiet)" || return 1
         if [ -n "$machines" ]; then
           print_error "No default Podman connection is selected. Check podman system connection list."
           return 1
@@ -539,7 +592,7 @@ function mn_start_podman() {
     fi
     ;;
   Linux)
-    podman info >/dev/null || return 1
+    mn_podman_query info >/dev/null || return 1
     socket_path="$(mn_resolve_podman_socket)" || return 1
     if [ -z "${CONTAINER_HOST:-}${CONTAINER_CONNECTION:-}" ] && [ ! -S "$socket_path" ]; then
       if [ "$(id -u)" -eq 0 ]; then
@@ -548,7 +601,7 @@ function mn_start_podman() {
         systemctl --user start podman.socket || return 1
       fi
     fi
-    podman info >/dev/null || return 1
+    mn_podman_query info >/dev/null || return 1
     ;;
   *)
     print_error "Unsupported Podman host OS: $host_os"
@@ -570,7 +623,7 @@ function mn_ensure_podman_for_install() {
 function mn_prepare_runtime_podman() {
   mn_ensure_podman_for_install || return 1
   local rootless container_uid container_gid
-  rootless="$(podman info --format '{{.Host.Security.Rootless}}')" || return 1
+  rootless="$(mn_podman_query info --format '{{.Host.Security.Rootless}}')" || return 1
   if [ "$rootless" = true ]; then
     # UID/GID 0 inside the default rootless namespace map to the invoking user.
     container_uid=0
@@ -2324,12 +2377,15 @@ function mn_reset_install_state() {
 
   mn_reset_resolve_home_or_exit
   mn_reset_confirm_or_exit
+  printf '==> Checking reset prerequisites\n' >&3
   mn_reset_acquire_lock
   mn_preflight_reset || exit 1
+  printf '==> Checking Podman before reset (connection checks: up to 5s each)\n' >&3
   if ! mn_ensure_podman_for_install; then
     mn_reset_error "Podman setup failed. Reset stopped before host cleanup."
     exit 1
   fi
+  printf '==> Verifying the existing runtime before cleanup\n' >&3
   mn_reset_verify_container_home_or_exit
   if compgen -G "$MN_RESET_HOME/models/llama.cpp/*/server.json" >/dev/null && [ -x "$MN_RESET_HOME/venv/bin/python" ]; then
     MN_HOME="$MN_RESET_HOME" "$MN_RESET_HOME/venv/bin/python" -m mn_sdk.models.native_llama stop-all || exit 1

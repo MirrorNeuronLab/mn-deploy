@@ -243,6 +243,15 @@ and still refuses connections after the readiness check, the scripts restart
 it once. This interrupts its containers. Runtime installation and cleanup
 require `podman info` to succeed.
 
+Reset prints its prerequisite and Podman checks immediately after confirmation.
+Podman connection queries time out after five seconds; starting a machine times
+out after 120 seconds. If startup fails, reset stops before host cleanup and
+shows the Podman error. Inspect the machine's console log for guest boot errors.
+For example, `XFS ... Corruption detected` or `mount: /sysroot: ... Structure
+needs cleaning` means the VM filesystem needs repair. Reinstalling MirrorNeuron
+cannot repair it. Preserve the VM disk if its images or volumes matter; removing
+the machine also removes data belonging to other Podman workloads.
+
 Start an existing engine or machine with:
 
 ```bash

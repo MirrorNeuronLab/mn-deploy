@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import time
 import tty
 
 import pytest
@@ -17,6 +18,10 @@ START_COMMANDS = [
 ]
 FAKE = """#!/bin/bash
 name=${0##*/}
+# Keep readiness retries fast; the deadline watchdog still uses real sleep.
+if [ "$name" = sleep ] && [ "$*" != 1 ]; then
+  exec "$TEST_REAL_SLEEP" "${TEST_TIMEOUT_SLEEP:-$1}"
+fi
 echo "$name $*" >> "$TEST_LOG"
 case "$name:$*" in
   uname:-s) echo "$TEST_OS";;
@@ -25,6 +30,7 @@ case "$name:$*" in
   'podman:info --format {{.Host.Security.Rootless}}') test "$TEST_UID" = 0 && echo false || echo true;;
   'podman:info --format {{.Host.RemoteSocket.Path}}') echo "$TEST_SOCKET";;
   'podman:info')
+    if [ "${TEST_HANG_INFO:-no}" = yes ]; then exec "$TEST_REAL_SLEEP" 30; fi
     if [ "$TEST_OS" = Linux ] || [ "$TEST_READY" = yes ]; then exit 0; fi
     case "$TEST_STATE" in
       running|starting) ;;
@@ -60,6 +66,11 @@ case "$name:$*" in
   'podman:machine start '*)
     [ "$3" = "$TEST_MACHINE_NAME" ] || exit 95
     if [ "$TEST_FAIL" = yes ]; then echo 'start failed' >&2; exit 1; fi
+    if [ "${TEST_HANG_START:-no}" = yes ]; then
+      touch "$TEST_ROOT/started"
+      echo 'Starting machine; waiting for guest API'
+      exec "$TEST_REAL_SLEEP" 30
+    fi
     touch "$TEST_ROOT/started"
     if [ "$TEST_RACE" = yes ]; then echo 'already running' >&2; exit 1; fi;;
   'podman:machine stop '*)
@@ -140,6 +151,7 @@ def invoke(
         "grep",
         "ln",
         "mkdir",
+        "mktemp",
         "rm",
         "rmdir",
         "touch",
@@ -156,6 +168,8 @@ def invoke(
         "TEST_LOG": str(tmp_path / "calls"),
         "TEST_ROOT": str(tmp_path),
         "TEST_UID": uid,
+        "TEST_REAL_SLEEP": shutil.which("sleep"),
+        "TMPDIR": str(tmp_path),
         "TEST_OS": host,
         "TEST_READY": "yes" if ready else "no",
         "TEST_MACHINE_NAME": machine_name,
@@ -487,6 +501,10 @@ def test_runtime_uses_absolute_engine_socket(tmp_path, reported, override, expec
             "absolute Podman API socket path",
         ),
         ({"state": "running", "probe_delay": 99}, "still unreachable"),
+        (
+            {"extra_env": {"TEST_HANG_START": "yes", "TEST_TIMEOUT_SLEEP": "0.1"}},
+            "Could not start Podman machine",
+        ),
     ],
 )
 def test_reset_preserves_data_when_podman_is_unusable(tmp_path, options, error):
@@ -509,6 +527,8 @@ def test_reset_preserves_data_when_podman_is_unusable(tmp_path, options, error):
         path = workspace / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
+    options = dict(options)
+    timeout_env = options.pop("extra_env", {})
     with answer.open() as stdin:
         result, calls = invoke(
             tmp_path,
@@ -521,12 +541,16 @@ def test_reset_preserves_data_when_podman_is_unusable(tmp_path, options, error):
             extra_env={
                 "MN_CLIENT_SOURCE_ROOT": str(workspace),
                 "MN_MEMBRANE_DIR": str(workspace / "Membrane"),
+                **timeout_env,
             },
             **options,
         )
     assert result.returncode != 0
     assert error in result.stdout
     assert "Reset stopped before host cleanup" in result.stdout
+    assert "==> Checking reset prerequisites" in result.stdout
+    assert "==> Checking Podman before reset" in result.stdout
+    assert "Verifying the existing runtime before cleanup" not in result.stdout
     assert "podman exec" not in calls
     assert marker.read_text() == "keep this"
 
@@ -590,3 +614,47 @@ def test_terminal_reset_uses_selected_sudo_mode(tmp_path, flags, expected):
     assert expected in calls.splitlines(), result.stdout + result.stderr
     assert result.returncode != 0
     assert "Reset stopped before host cleanup" in result.stdout
+
+
+@pytest.mark.parametrize(("script", "flag"), START_COMMANDS)
+def test_hung_api_probe_is_bounded_and_preserves_data(tmp_path, script, flag):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    marker = runtime / "old-runtime-data"
+    marker.write_text("keep this")
+    started = time.monotonic()
+    result, calls = invoke(
+        tmp_path,
+        flag,
+        script=script,
+        connection="ssh://example.invalid/socket",
+        extra_env={"TEST_HANG_INFO": "yes", "TEST_TIMEOUT_SLEEP": "0.1"},
+    )
+    assert result.returncode != 0
+    assert time.monotonic() - started < 3
+    assert "selected Podman connection is unreachable" in result.stdout
+    assert "podman machine" not in calls and "podman ps" not in calls
+    assert marker.read_text() == "keep this"
+
+
+@pytest.mark.parametrize(("script", "flag"), START_COMMANDS)
+def test_hung_machine_start_is_visible_and_does_not_pass_on_running_state(
+    tmp_path, script, flag
+):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    marker = runtime / "old-runtime-data"
+    marker.write_text("keep this")
+    result, calls = invoke(
+        tmp_path,
+        flag,
+        script=script,
+        extra_env={"TEST_HANG_START": "yes", "TEST_TIMEOUT_SLEEP": "0.1"},
+    )
+    assert result.returncode != 0
+    assert "==> Starting Podman machine podman-machine-default" in result.stdout
+    assert "timed out after 120s: podman machine start" in result.stderr
+    assert "Starting machine; waiting for guest API" in result.stderr
+    assert "Could not start Podman machine" in result.stdout
+    assert "podman ps" not in calls and marker.read_text() == "keep this"
+    assert not list(tmp_path.glob("mn-podman-timeout.*"))
