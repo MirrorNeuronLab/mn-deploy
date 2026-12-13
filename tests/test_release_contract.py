@@ -283,7 +283,7 @@ def test_core_publisher_only_adds_qemu_build_flags_for_emulation(tmp_path, platf
 @pytest.mark.parametrize("platform", ["linux/amd64", "linux/arm64"])
 def test_core_publisher_builds_with_podman_by_default(tmp_path, platform):
     core = repository(tmp_path, "Core checkout")
-    (core / "Dockerfile").write_text("FROM scratch\n")
+    (core / "Dockerfile").write_text((SCRIPTS.parents[1] / "MirrorNeuron/Dockerfile").read_text())
     commit(core)
     git(core, "tag", "v1.0.0")
     bin_dir = tmp_path / "bin"

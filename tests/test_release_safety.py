@@ -20,6 +20,25 @@ DEPLOY = Path(__file__).resolve().parents[1]
 SCRIPTS = DEPLOY / "scripts"
 
 
+def test_core_cross_build_keeps_tagged_runtime_stages_and_rejects_unknown_layout(tmp_path):
+    dockerfile = tmp_path / "Dockerfile"
+    result = tmp_path / "cross.Dockerfile"
+    source = (DEPLOY.parent / "MirrorNeuron/Dockerfile").read_text()
+    dockerfile.write_text(source)
+    command = [sys.executable, str(SCRIPTS / "lib/core-cross-dockerfile.py"), str(dockerfile), str(result)]
+    built = subprocess.run(command, capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    converted = result.read_text()
+    assert "FROM --platform=linux/arm64" in converted
+    assert "libc6-dev-amd64-cross" in converted
+    assert "x86_64-unknown-linux-gnu" in converted
+    assert converted.split("FROM ${PYTHON_IMAGE}", 1)[1] == source.split("FROM ${PYTHON_IMAGE}", 1)[1]
+    dockerfile.write_text(source.replace("AS wasmtime-host", "AS changed"))
+    failed = subprocess.run(command, capture_output=True, text=True)
+    assert failed.returncode != 0
+    assert "cannot safely cross-compile" in failed.stderr
+
+
 @pytest.fixture
 def sdk_workspace(tmp_path):
     sdk = repository(tmp_path, "mn-sdk")

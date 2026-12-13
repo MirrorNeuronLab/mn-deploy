@@ -32,6 +32,7 @@ CONTAINER_ENGINE="${MN_CONTAINER_ENGINE:-podman}"
 APPLY="N"
 TAG_LATEST="Y"
 WORKTREE_DIR=""
+CROSS_DOCKERFILE=""
 
 usage() {
   cat <<'EOF'
@@ -107,6 +108,9 @@ infer_version() {
 }
 
 cleanup() {
+  if [ -n "$CROSS_DOCKERFILE" ]; then
+    rm -f "$CROSS_DOCKERFILE"
+  fi
   if [ -n "$WORKTREE_DIR" ]; then
     git -C "$CORE_DIR" worktree remove --force "$WORKTREE_DIR" >/dev/null 2>&1 || true
   fi
@@ -292,6 +296,15 @@ validate_version_tag "$VERSION_TAG"
 validate_qemu_mode "$QEMU_MODE"
 trap cleanup EXIT
 prepare_tag_worktree "$VERSION_TAG"
+
+# Compile the tagged Wasmtime host natively on ARM; QEMU can crash when it
+# starts the x86 Rust compiler. The runtime stages and tagged inputs are unchanged.
+if [ "$CONTAINER_ENGINE" = podman ] && [ "$CORE_DOCKERFILE" = "${CORE_DIR}/Dockerfile" ] &&
+  needs_amd64_emulation "$DOCKER_PLATFORMS" "$QEMU_MODE" "$HOST_ARCH"; then
+  CROSS_DOCKERFILE="$(mktemp "${TMPDIR:-/tmp}/mn-core-cross.XXXXXXXX")"
+  python3 "$SCRIPT_DIR/lib/core-cross-dockerfile.py" "$WORKTREE_DIR/Dockerfile" "$CROSS_DOCKERFILE"
+  CORE_DOCKERFILE="$CROSS_DOCKERFILE"
+fi
 
 if [ "$APPLY" = "Y" ]; then
   check_gcloud_auth
