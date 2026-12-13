@@ -29,6 +29,27 @@ validator = module("validate-python-dists.py")
 stager = module("stage-python-sources.py")
 
 
+def test_prepared_release_failure_recommends_publishing_phase(tmp_path):
+    repo = repository(tmp_path, "mn-deploy")
+    (repo / "install.sh").write_text("prepared\n")
+    commit(repo)
+    git(repo, "tag", "v2.0.2")
+    (repo / "tooling").write_text("fix\n")
+    commit(repo)
+    source = (SCRIPTS / "release.sh").read_text().split('\ncase "${1:-}" in')[0]
+    functions = repo / "scripts/functions.sh"
+    functions.parent.mkdir()
+    functions.write_text(source)
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1"; REPOSITORIES=(mn-deploy); '
+         'VERSION=2.0.2; TAG=v2.0.2; CURRENT_PHASE=prepare; exit 1',
+         "test", str(functions)], capture_output=True, text=True,
+    )
+    assert result.returncode == 1
+    assert "--resume-from computer-use" in result.stderr
+    assert "--resume-from prepare" not in result.stderr
+
+
 def test_wasmtime_resolution_uses_installed_client_and_rejects_invalid_override(
     tmp_path,
 ):

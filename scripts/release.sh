@@ -217,6 +217,30 @@ report_resume_command() {
     return
   fi
   if [[ "$status" -ne 0 && -n "$CURRENT_PHASE" ]]; then
+    # Tags are created only after the preparation gate and metadata commits.
+    # Tooling can advance in mn-deploy after preparation, so retrying prepare
+    # would reject its already-existing tag instead of resuming the release.
+    if [[ "$CURRENT_PHASE" == prepare && -n "$TAG" ]]; then
+      local repo prepared=Y path
+      for repo in "${REPOSITORIES[@]}"; do
+        path="${WORKSPACE_ROOT}/${repo}"
+        if ! git -C "$path" rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" >/dev/null; then
+          prepared=N
+          break
+        fi
+        if [[ "$repo" == mn-deploy ]]; then
+          git -C "$path" diff --quiet "$TAG" HEAD -- install.sh docker-compose.yml \
+            package-index "install_support/${TAG}" || prepared=N
+        elif [[ "$(git -C "$path" rev-list -n 1 "$TAG")" != "$(git -C "$path" rev-parse HEAD)" ]]; then
+          prepared=N
+        fi
+      done
+      if [[ "$prepared" == Y ]]; then
+        printf 'Next: the release is already prepared; run: %s all -v %s --apply --resume-from computer-use\n' \
+          "$0" "$VERSION" >&2
+        return
+      fi
+    fi
     printf 'Next: fix the error, then run: %s all -v %s --apply --resume-from %s\n' \
       "$0" "$VERSION" "$CURRENT_PHASE" >&2
   fi
