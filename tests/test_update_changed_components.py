@@ -80,7 +80,7 @@ def workspace(tmp_path):
     )
     source += "".join(
         f'MN_DEFAULT_{name}_VERSION="${{MN_DEFAULT_{name}_VERSION:-v1.0.0}}"\n'
-        for name in ("PYTHON_SDK", "CLI", "API")
+        for name in ("PYTHON_SDK", "CLI", "API", "WEB_UI_SERVER")
     )
     (deploy / "install.sh").write_text(source)
     (deploy / "uninstall.sh").write_text("#!/bin/bash\n# Updated uninstaller\n")
@@ -654,7 +654,6 @@ def test_failed_upload_keeps_installer_and_source_versions_unmodified(
         (True, False, None),
         (True, True, "mn-deploy"),
         (True, True, "mn-website"),
-        (True, True, "delete"),
     ],
 )
 def test_apply_pushes_only_release_files_and_resumes_before_cleanup(
@@ -786,6 +785,8 @@ def test_apply_pushes_only_release_files_and_resumes_before_cleanup(
         "fake-gcloud",
         "--docker",
         "fake-docker",
+        "--engine",
+        "docker",
     ]
     if publish:
         argv.append("--publish-scripts")
@@ -803,7 +804,7 @@ def test_apply_pushes_only_release_files_and_resumes_before_cleanup(
 
     assert events[:3] == ["python", "web-ui", "core"]
     assert events.count("python") == events.count("core") == 1
-    assert events.count("delete") == (3 if cleanup else 0)
+    assert events.count("delete") == (1 if cleanup else 0)
     assert not pending.exists()
     assert git(deploy, "rev-parse", "HEAD") == git(deploy_remote, "rev-parse", "main")
     assert (
@@ -827,8 +828,8 @@ def test_apply_pushes_only_release_files_and_resumes_before_cleanup(
     assert set(images) >= {shared_digest, new_digest}
     assert package_versions["mirrorneuron-api"] >= {"0.9.0", "1.0.1"}
     assert package_versions["mirrorneuron-web-ui"] >= {"1.3.59", "1.3.61"}
-    assert ("1.0.0" not in package_versions["mirrorneuron-api"]) == cleanup
-    assert ("1.3.60" not in package_versions["mirrorneuron-web-ui"]) == cleanup
+    assert "1.0.0" in package_versions["mirrorneuron-api"]
+    assert "1.3.60" in package_versions["mirrorneuron-web-ui"]
 
 
 def function(name):
@@ -936,6 +937,16 @@ def test_shared_support_changes_create_a_new_wasm_version_for_all_clients(worksp
     assert all(
         repair.default(update["installer"], setting) == "v1.0.1"
         for setting in repair.CLIENT_SETTINGS
+    )
+    assert (
+        repair.default(update["installer"], "MN_DEFAULT_WEB_UI_SERVER_VERSION")
+        == "v1.0.1"
+    )
+    skipped = repair.plan(workspace, {"clients"}, include_web_ui_server=False)
+    assert repair.default(skipped["installer"], "MN_DEFAULT_API_VERSION") == "v1.0.1"
+    assert (
+        repair.default(skipped["installer"], "MN_DEFAULT_WEB_UI_SERVER_VERSION")
+        == "v1.0.0"
     )
 
     # An aggregate release can precede the first independent client release.

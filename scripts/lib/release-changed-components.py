@@ -141,39 +141,7 @@ def restore_package(prepared, original, name):
 
 
 def sdk_version_files(repo, version):
-    """Version files of one mn-sdk release, relative to the mn-sdk repository.
-
-    The wheel (python/pyproject.toml) and the Rust workspace (rust/Cargo.toml,
-    with its workspace members in rust/Cargo.lock) always carry one version.
-    """
-    files = {}
-    python = (repo / "python/pyproject.toml").read_text()
-    files["python/pyproject.toml"], count = re.subn(
-        r'(?m)^version\s*=\s*"[^"\n]+"', f'version = "{version}"', python, count=1
-    )
-    rust = (repo / "rust/Cargo.toml").read_text()
-    previous = tomllib.loads(rust)["workspace"]["package"]["version"]
-    files["rust/Cargo.toml"], workspace_count = re.subn(
-        r'(?ms)(^\[workspace\.package\]\n(?:(?!\[).*\n)*?version\s*=\s*")[^"\n]+"',
-        lambda m: m[1] + version + '"',
-        rust,
-        count=1,
-    )
-    if count != 1 or workspace_count != 1:
-        raise RuntimeError(
-            "Cannot set the mn-sdk version in pyproject.toml/Cargo.toml."
-        )
-    lock = (repo / "rust/Cargo.lock").read_text()
-    # Workspace members are the locked packages without a registry/git source.
-    head, *entries = lock.split("\n[[package]]\n")
-    entries = [
-        entry.replace(f'\nversion = "{previous}"\n', f'\nversion = "{version}"\n', 1)
-        if "\nsource = " not in entry
-        else entry
-        for entry in entries
-    ]
-    files["rust/Cargo.lock"] = "\n[[package]]\n".join([head, *entries])
-    return files
+    return module("python-package-index.py").sdk_version_files(repo, version)
 
 
 CLIENT_REPOS = ("mn-client-support", "mn-cli", "mn-api")
@@ -184,7 +152,7 @@ CLIENT_SETTINGS = (
 )
 
 
-def plan(workspace, only):
+def plan(workspace, only, *, include_web_ui_server=True):
     deploy = workspace / "mn-deploy"
     source = (deploy / "install.sh").read_text()
     index = deploy / "package-index/python-packages.toml"
@@ -266,6 +234,10 @@ def plan(workspace, only):
         sdk_wheel = None
     if sdk_wheel:
         sdk_repos.add("mn-sdk")
+        dependencies = {
+            Path(path).parts[0] for path in sdk_wheel.get("source_paths", [])
+        } - {"mn-sdk"}
+        sdk_repos.update(dependencies)
         version = "v" + sdk_wheel["version"]
         components.append(
             dict(
@@ -275,6 +247,10 @@ def plan(workspace, only):
                 previous=default(source, "MN_DEFAULT_SDK_VERSION"),
                 tree=git(workspace / "mn-sdk", "rev-parse", "HEAD^{tree}"),
                 files=sdk_version_files(workspace / "mn-sdk", sdk_wheel["version"]),
+                dependencies={
+                    name: git(workspace / name, "rev-parse", "HEAD")
+                    for name in sorted(dependencies)
+                },
             )
         )
         manifest[f"sdk:{version}"] = {"tree": components[-1]["tree"]}
@@ -369,6 +345,10 @@ def plan(workspace, only):
         if component["kind"] == "clients":
             for setting in CLIENT_SETTINGS:
                 installer = pin(installer, setting, component["version"])
+            if include_web_ui_server:
+                installer = pin(
+                    installer, "MN_DEFAULT_WEB_UI_SERVER_VERSION", component["version"]
+                )
         if component["kind"] in VERSIONED_GENERIC:
             installer = pin(
                 installer, VERSIONED_GENERIC[component["kind"]][1], component["version"]
@@ -878,6 +858,8 @@ def publish_component(args, workspace, component, directory):
                 # Build the planned commit with the release version written in.
                 sdk = Path(staging) / "mn-sdk"
                 stage_repository(workspace / "mn-sdk", sdk)
+                for name in component.get("dependencies", {}):
+                    stage_repository(workspace / name, Path(staging) / name)
                 for path, text in component["files"].items():
                     (sdk / path).write_text(text)
                 env["MN_SDK_SOURCE_ROOT"] = staging
@@ -1410,7 +1392,10 @@ def remove_old_versions(args, planned, old_images, directory):
                 f"Replacement GAR version is missing: {name}@{replacement}."
             )
         if previous != replacement and previous in available:
-            deletions.append((versions + previous, True))
+            print(
+                f"==> Retaining {name}@{previous}: installed nodes and immutable snapshots may still pin it.",
+                flush=True,
+            )
     for component in planned["components"]:
         kind = component["kind"]
         if not old_images.get(kind):
@@ -1517,7 +1502,7 @@ def main():
     parser.add_argument(
         "--remove-old-versions",
         action="store_true",
-        help="With --apply --publish-scripts, delete superseded GAR versions after both pushes.",
+        help="With --apply --publish-scripts, delete replaced untagged Docker digests after both pushes; retain Python/npm pins for installed nodes.",
     )
     parser.add_argument(
         "--only",
@@ -1629,7 +1614,9 @@ def update(args, workspace, cache):
             )
         complete_release(args, workspace, pending, state)
         return
-    planned = plan(workspace, set(args.only))
+    planned = plan(
+        workspace, set(args.only), include_web_ui_server=not args.no_web_ui_server
+    )
     print(
         f"Core stays {planned['core']}; installer stays {planned['runtime']}.",
         flush=True,

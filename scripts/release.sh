@@ -18,6 +18,7 @@ PYTHON_REPOSITORY="agent-skills"
 NPM_REPOSITORY="mirrorneuron-npm"
 PUBLISH_PYTHON=""
 RESUME_FROM=""
+RESUME_REQUESTED="N"
 CURRENT_PHASE=""
 PLAN="Y"
 APPLY_SEEN="N"
@@ -51,8 +52,8 @@ Create a complete multi-repository release:
   3. create local annotated release tags, then build, publish, and verify all
      Wasm clients, the web UI proxy, mn-sdk binaries, mn-motifs, mn-skills-wasm,
      notarized mirrorneuron-pc-use, Python, Web UI, Core, and Membrane artifacts
-     in Google Artifact Registry, skipping any artifact version already there;
-  4. push the prepared tags only after GAR verification succeeds, without
+     in Google Artifact Registry, verifying complete existing generic releases;
+  4. push prepared commits and tags only after GAR verification succeeds, without
      consuming or waiting for GitHub release workflow artifacts;
   5. update named blueprint pins and record the completed release.
 
@@ -174,7 +175,16 @@ commit_and_push_if_changed() {
   if [[ -n "$(git -C "${WORKSPACE_ROOT}/${repo}" status --porcelain -- "$@")" ]]; then
     git -C "${WORKSPACE_ROOT}/${repo}" add -- "$@"
     git -C "${WORKSPACE_ROOT}/${repo}" commit -m "$message"
-    git -C "${WORKSPACE_ROOT}/${repo}" push origin main
+  fi
+  git -C "${WORKSPACE_ROOT}/${repo}" push origin main
+}
+
+commit_if_changed() {
+  local repo="$1" message="$2"
+  shift 2
+  if [[ -n "$(git -C "${WORKSPACE_ROOT}/${repo}" status --porcelain -- "$@")" ]]; then
+    git -C "${WORKSPACE_ROOT}/${repo}" add -- "$@"
+    git -C "${WORKSPACE_ROOT}/${repo}" commit -m "$message" --only -- "$@"
   fi
 }
 
@@ -228,8 +238,11 @@ check_workspace() {
     [[ "$(git -C "$path" branch --show-current)" == "main" ]] ||
       die "${repo} is not on main."
     git -C "$path" fetch --quiet origin main --tags
-    [[ "$(git -C "$path" rev-parse main)" == "$(git -C "$path" rev-parse origin/main)" ]] ||
-      die "${repo}/main is not synchronized with origin/main."
+    if [[ "$(git -C "$path" rev-parse main)" != "$(git -C "$path" rev-parse origin/main)" ]]; then
+      if [[ "$RESUME_REQUESTED" != Y ]] || ! git -C "$path" merge-base --is-ancestor origin/main main; then
+        die "${repo}/main is not synchronized with origin/main."
+      fi
+    fi
     if git -C "$path" ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
       die "${repo} already contains remote tag ${TAG}; tags are immutable release inputs."
     fi
@@ -253,8 +266,8 @@ check_resume_workspace() {
     [[ "$(git -C "$path" branch --show-current)" == "main" ]] ||
       die "${repo} is not on main."
     git -C "$path" fetch --quiet origin main --tags
-    [[ "$(git -C "$path" rev-parse main)" == "$(git -C "$path" rev-parse origin/main)" ]] ||
-      die "${repo}/main is not synchronized with origin/main."
+    git -C "$path" merge-base --is-ancestor origin/main main ||
+      die "${repo}/main diverged from origin/main; reconcile before resuming."
     git -C "$path" rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" >/dev/null ||
       die "${repo} is missing release tag ${TAG}; resume from prepare."
     if [[ "$repo" == "mn-deploy" ]]; then
@@ -263,9 +276,9 @@ check_resume_workspace() {
       git -C "$path" diff --quiet "$TAG" HEAD -- install.sh docker-compose.yml \
         package-index "install_support/${TAG}" ||
         die "Release metadata changed since ${TAG}; restore the prepared release inputs before resuming."
-    elif [[ "$RESUME_FROM" == "python" || "$RESUME_FROM" == "computer-use" ]]; then
+    else
       [[ "$(git -C "$path" rev-list -n 1 "$TAG")" == "$(git -C "$path" rev-parse HEAD)" ]] ||
-        die "${repo} advanced after ${TAG}; Python publishing cannot safely resume from changed source. Resume from the first incomplete later phase instead."
+        die "${repo} advanced after ${TAG}; publishing must resume from the prepared source."
     fi
   done
 }
@@ -286,7 +299,7 @@ prepare_release_metadata() {
   update_installer_pins
   prepare_install_support_snapshot
 
-  commit_and_push_if_changed \
+  commit_if_changed \
     mn-deploy \
     "Prepare ${TAG} package index and installer support" \
     install.sh package-index/python-packages.toml docker-compose.yml "install_support/${TAG}"
@@ -300,6 +313,9 @@ for package in tomllib.loads(open(sys.argv[1]).read())["packages"]:
     parts = PurePosixPath(package["path"]).parts
     if parts[0] == sys.argv[2]:
         print(str(PurePosixPath(*parts[1:]) / "pyproject.toml"))
+        if package["name"] == "mn-sdk":
+            print("rust/Cargo.toml")
+            print("rust/Cargo.lock")
 PYTHON
     )" || die "Could not read package metadata paths for ${repo}."
     [[ -n "$metadata_output" ]] || continue
@@ -307,7 +323,7 @@ PYTHON
     while IFS= read -r pyproject; do
       metadata_paths+=("$pyproject")
     done <<<"$metadata_output"
-    commit_and_push_if_changed "$repo" "Prepare ${TAG} package metadata" "${metadata_paths[@]}"
+    commit_if_changed "$repo" "Prepare ${TAG} package metadata" "${metadata_paths[@]}"
   done
 }
 
@@ -326,7 +342,7 @@ push_release_tags() {
   local repo
 
   for repo in "${REPOSITORIES[@]}"; do
-    git -C "${WORKSPACE_ROOT}/${repo}" push origin "refs/tags/${TAG}"
+    git -C "${WORKSPACE_ROOT}/${repo}" push --atomic origin main "refs/tags/${TAG}"
   done
 }
 
@@ -353,28 +369,24 @@ publish_and_verify_gar() {
   if should_run_phase clients; then
     CURRENT_PHASE="clients"
     "${SCRIPT_DIR}/publish/publish-component.sh" clients --version "$TAG" --project "$PROJECT" --location "$LOCATION" --from-tag --apply
-    generic_version_published mn-web-ui-server "$TAG" ||
-      "${SCRIPT_DIR}/publish/publish-component.sh" web-ui-server --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
+    publish_generic_component web-ui-server "$TAG"
   fi
 
   if should_run_phase sdk; then
     CURRENT_PHASE="sdk"
     # mn-sdk keeps its own version line; publish its binaries only when that version is new.
     sdk_tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' "${WORKSPACE_ROOT}/mn-sdk/python/pyproject.toml" | head -n 1)"
-    generic_version_published mn-sdk "$sdk_tag" ||
-      "${SCRIPT_DIR}/publish/publish-component.sh" sdk --version "$sdk_tag" --project "$PROJECT" --location "$LOCATION" --apply
+    publish_generic_component sdk "$sdk_tag"
   fi
 
   if should_run_phase motifs; then
     CURRENT_PHASE="motifs"
-    generic_version_published mn-motifs "$TAG" ||
-      "${SCRIPT_DIR}/publish/publish-component.sh" motifs --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
+    publish_generic_component motifs "$TAG"
   fi
 
   if should_run_phase skills-wasm; then
     CURRENT_PHASE="skills-wasm"
-    generic_version_published mn-skills-wasm "$TAG" ||
-      "${SCRIPT_DIR}/publish/publish-component.sh" skills-wasm --version "$TAG" --project "$PROJECT" --location "$LOCATION" --apply
+    publish_generic_component skills-wasm "$TAG"
   fi
 
   if should_run_phase web-ui; then
@@ -443,7 +455,7 @@ publish_and_verify_gar() {
 
 update_installer_pins() {
   local setting
-  for setting in MN_DEFAULT_CORE_VERSION MN_DEFAULT_WEB_UI_VERSION MN_DEFAULT_CLIENT_VERSION MN_DEFAULT_CLI_VERSION MN_DEFAULT_API_VERSION \
+  for setting in MN_DEFAULT_CORE_VERSION MN_DEFAULT_WEB_UI_VERSION MN_DEFAULT_WEB_UI_SERVER_VERSION MN_DEFAULT_CLIENT_VERSION MN_DEFAULT_CLI_VERSION MN_DEFAULT_API_VERSION \
     MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION MN_DEFAULT_MEMBRANE_CONTEXT_ENGINE_VERSION \
     MN_DEFAULT_MOTIFS_VERSION MN_DEFAULT_SKILLS_WASM_VERSION \
     MN_DEFAULT_INSTALL_VERSION MN_DEFAULT_INSTALL_SUPPORT_VERSION; do
@@ -458,11 +470,24 @@ update_installer_pins() {
   fi
 }
 
-# True when GAR generic PACKAGE already holds VERSION. Published versions are immutable.
-generic_version_published() {
-  gcloud artifacts versions describe "$2" --package="$1" --repository=mirrorneuron-binaries \
-    --project="$PROJECT" --location="$LOCATION" >/dev/null 2>&1
-}
+# Retain the original build bytes across an interrupted multi-file upload.
+publish_generic_component() (
+  local kind="$1" version="$2" cache
+  generic_build=""
+  if "$PUBLISH_PYTHON" "$SCRIPT_DIR/lib/verify-generic-release.py" "$kind" "$version" --project "$PROJECT" --location "$LOCATION"; then
+    return
+  fi
+  cache="$DEPLOY_DIR/dist/generic-releases/$kind/$version"
+  mkdir -p "$(dirname "$cache")"
+  if [[ ! -d "$cache" ]]; then
+    generic_build="$(mktemp -d "$(dirname "$cache")/.build.XXXXXXXX")"
+    trap 'rm -rf "$generic_build"' EXIT
+    "$SCRIPT_DIR/publish/publish-component.sh" "$kind" --version "$version" --output "$generic_build/artifacts"
+    mv "$generic_build/artifacts" "$cache"
+  fi
+  "$SCRIPT_DIR/publish/publish-component.sh" "$kind" --version "$version" --project "$PROJECT" --location "$LOCATION" --artifacts "$cache" --apply
+  "$PUBLISH_PYTHON" "$SCRIPT_DIR/lib/verify-generic-release.py" "$kind" "$version" --project "$PROJECT" --location "$LOCATION"
+)
 
 update_post_release_pins() {
   if ! grep -Fq "## ${TAG} " "${DEPLOY_DIR}/released.md"; then
@@ -552,8 +577,9 @@ while [[ "$#" -gt 0 ]]; do
     shift
     [[ "$#" -gt 0 ]] || die "--resume-from requires a phase."
     RESUME_FROM="$1"
+    RESUME_REQUESTED=Y
     ;;
-  --resume-from=*) RESUME_FROM="${1#*=}" ;;
+  --resume-from=*) RESUME_FROM="${1#*=}" RESUME_REQUESTED=Y ;;
   --auto) VERSION="" ;;
   --plan) PLAN="Y" PLAN_SEEN="Y" ;;
   --apply) PLAN="N" APPLY_SEEN="Y" ;;
@@ -644,7 +670,7 @@ if [[ "$RESUME_FROM" == "prepare" ]]; then
   create_release_tags
 else
   check_resume_workspace
-  bash "${SCRIPT_DIR}/release/check-runtime.sh" --two-runtimes
+  MN_RELEASE_INDEX_FILE="${DEPLOY_DIR}/package-index/python-packages.toml" bash "${SCRIPT_DIR}/release/check-runtime.sh" --two-runtimes
 fi
 
 if should_run_phase computer-use || should_run_phase python || should_run_phase clients || should_run_phase sdk ||

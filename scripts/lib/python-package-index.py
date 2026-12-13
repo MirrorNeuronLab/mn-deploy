@@ -48,13 +48,24 @@ def source_fingerprint(
     workspace: Path,
     relative: str,
     ref: str = "HEAD",
+    *,
+    source_paths: list[str] | tuple[str, ...] = (),
 ) -> str:
     """Hash tracked package inputs, excluding nested independently built projects.
 
     Normalize the static version so preparation itself never causes another bump.
     Include repository-level build configuration for nested packages.
     """
+    if source_paths:
+        digest = hashlib.sha256()
+        for path in sorted({relative, *source_paths}):
+            digest.update(
+                f"{path}\0{source_fingerprint(workspace, path, ref)}\n".encode()
+            )
+        return "v2:" + digest.hexdigest()
     parts = Path(relative).parts
+    if not parts or Path(relative).is_absolute() or ".." in parts:
+        raise SystemExit(f"Invalid package source path: {relative}")
     repo = workspace / parts[0]
     scope = Path(*parts[1:]).as_posix() if len(parts) > 1 else "."
     if ref == "WORKTREE":
@@ -108,22 +119,87 @@ def source_fingerprint(
         mode, kind, oid = metadata.split()
         if kind != "blob" or (scope == "." and name.startswith("packages/")):
             continue
-        if name.endswith("pyproject.toml"):
+        if name.endswith("pyproject.toml") or (
+            repo.name == "mn-sdk" and name in {"rust/Cargo.toml", "rust/Cargo.lock"}
+        ):
             content = (
                 (repo / name).read_text().strip()
                 if ref == "WORKTREE"
                 else git(repo, "show", f"{ref}:{name}")
             )
-            content = re.sub(
-                r'(?m)^version\s*=\s*"[^"\n]+"', 'version = "<release>"', content
-            )
+            if name == "rust/Cargo.lock":
+                head, *entries = content.split("\n[[package]]\n")
+                content = "\n[[package]]\n".join(
+                    [
+                        head,
+                        *(
+                            re.sub(
+                                r'(?m)^version = "[^"\n]+"',
+                                'version = "<release>"',
+                                entry,
+                                count=1,
+                            )
+                            if "\nsource = " not in entry
+                            else entry
+                            for entry in entries
+                        ),
+                    ]
+                )
+            elif name == "rust/Cargo.toml":
+                content = re.sub(
+                    r'(?ms)(^\[workspace\.package\]\n(?:(?!\[).*\n)*?version\s*=\s*")[^"\n]+"',
+                    lambda m: m[1] + '<release>"',
+                    content,
+                    count=1,
+                )
+            else:
+                content = re.sub(
+                    r'(?m)^version\s*=\s*"[^"\n]+"', 'version = "<release>"', content
+                )
             oid = hashlib.sha256(content.encode()).hexdigest()
         digest.update(f"{mode} {name} {oid}\n".encode())
     return "v2:" + digest.hexdigest()
 
 
-def source_matches(workspace: Path, relative: str, expected: str) -> bool:
-    return expected == source_fingerprint(workspace, relative)
+def source_matches(workspace: Path, relative: str, expected: str, **kwargs) -> bool:
+    return expected == source_fingerprint(workspace, relative, **kwargs)
+
+
+def sdk_version_files(repo: Path, version: str) -> dict[str, str]:
+    """Advance the authoring wheel and all native workspace members together."""
+    python = (repo / "python/pyproject.toml").read_text()
+    python, count = re.subn(
+        r'(?m)^version\s*=\s*"[^"\n]+"', f'version = "{version}"', python, count=1
+    )
+    rust = (repo / "rust/Cargo.toml").read_text()
+    previous = tomllib.loads(rust)["workspace"]["package"]["version"]
+    rust, rust_count = re.subn(
+        r'(?ms)(^\[workspace\.package\]\n(?:(?!\[).*\n)*?version\s*=\s*")[^"\n]+"',
+        lambda m: m[1] + version + '"',
+        rust,
+        count=1,
+    )
+    if count != 1 or rust_count != 1:
+        raise SystemExit("Cannot set the mn-sdk version in pyproject.toml/Cargo.toml.")
+    head, *entries = (repo / "rust/Cargo.lock").read_text().split("\n[[package]]\n")
+    lock = "\n[[package]]\n".join(
+        [
+            head,
+            *(
+                entry.replace(
+                    f'\nversion = "{previous}"\n', f'\nversion = "{version}"\n', 1
+                )
+                if "\nsource = " not in entry
+                else entry
+                for entry in entries
+            ),
+        ]
+    )
+    return {
+        "python/pyproject.toml": python,
+        "rust/Cargo.toml": rust,
+        "rust/Cargo.lock": lock,
+    }
 
 
 def patch_version(version: str) -> str:
@@ -296,19 +372,23 @@ def synchronize(
         version = project_release_version(pyproject, release_version)
         project = projects[name]
         if independent:
-            fingerprint = source_fingerprint(workspace_root, str(package["path"]))
+            source_paths = package.get("source_paths", [])
+            fingerprint = source_fingerprint(
+                workspace_root, str(package["path"]), source_paths=source_paths
+            )
             previous_hash = package.get("source_hash")
             if not previous_hash and baseline:
                 try:
                     previous_hash = source_fingerprint(
-                        workspace_root, str(package["path"]), baseline
+                        workspace_root,
+                        str(package["path"]),
+                        baseline,
+                        source_paths=source_paths,
                     )
                 except subprocess.CalledProcessError:
                     pass  # Newly indexed repositories have no baseline tag.
             previous = str(package["version"])
-            changed = not previous_hash or not source_matches(
-                workspace_root, str(package["path"]), previous_hash
-            )
+            changed = fingerprint != previous_hash
             if project.get("version"):
                 declared = str(project["version"])
                 if numeric_version_key(declared) < numeric_version_key(previous):
@@ -355,6 +435,14 @@ def synchronize(
                     pyproject.read_text(),
                     count=1,
                 )
+            repo = workspace_root / Path(package["path"]).parts[0]
+            if name == "mn-sdk" and (repo / "rust/Cargo.toml").is_file():
+                updates.update(
+                    {
+                        repo / path: text
+                        for path, text in sdk_version_files(repo, version).items()
+                    }
+                )
         if dry_run:
             state = (
                 f"{package['version']} -> {version}"
@@ -394,15 +482,18 @@ def verify_sources(
         if not expected:
             continue  # Historical release indexes predate source fingerprints.
         scope = package["path"]
-        repo = workspace_root / Path(scope).parts[0]
-        if not worktree and git(repo, "status", "--porcelain"):
-            raise SystemExit(
-                f"Uncommitted source changes in {repo}; publishing requires the prepared source."
-            )
+        source_paths = package.get("source_paths", [])
+        for relative in [scope, *source_paths]:
+            repo = workspace_root / Path(relative).parts[0]
+            if not worktree and git(repo, "status", "--porcelain"):
+                raise SystemExit(
+                    f"Uncommitted source changes in {repo}; publishing requires the prepared source."
+                )
         if expected != source_fingerprint(
             workspace_root,
             scope,
             "WORKTREE" if worktree else "HEAD",
+            source_paths=source_paths,
         ):
             raise SystemExit(
                 f"Source changed after version preparation: {package['name']}; prepare a new release."

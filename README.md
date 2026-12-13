@@ -41,6 +41,9 @@ commands identify their diagnostic logs in the default output. Use
 
 A production `./install.sh --no-runtime` downloads three versioned Wasm components from the public GAR generic repository `mirrorneuron-binaries`. The installer verifies their SHA-256 checksums and starts each with Wasmtime before switching the active generation under `~/.mn`. It uses an available Wasmtime installation or downloads the pinned engine for the host. Set `MN_HOME` for a separate client installation.
 
+See [installation downloads, source-mode differences, and size/time estimates](docs/installation-downloads.md)
+for the full production component inventory and cold/warm installation assumptions.
+
 ```bash
 ./install.sh --no-runtime
 mn node add runtime.example --grpc-port 55051 --token "$RUNTIME_NODE_TOKEN"
@@ -482,9 +485,10 @@ Python version changes in their source repositories separately.
 remote and clean release files before the apply starts.
 
 `--remove-old-versions` requires `--publish-scripts`. After all selected GAR
-publications and both Git pushes succeed, it deletes the previous Python and
-npm pins replaced by this run and the displaced Docker digests that have no
-remaining tags. Historical installs pinned to a deleted version can fail.
+publications and both Git pushes succeed, it deletes displaced Docker digests
+that have no remaining tags. Python and npm versions remain available because
+installed nodes and immutable snapshots may still pin them. Retiring those
+versions requires a separate, explicit registry cleanup after migrating consumers.
 If a commit, push, or deletion fails, resolve it and rerun the same command to
 resume using the pending release under `dist/component-updates/`.
 
@@ -552,12 +556,18 @@ see [Google's npm package contract](https://docs.cloud.google.com/artifact-regis
 - GitHub mode without `--version` installs from each repository's default branch.
   Use `--version v1.2.8` only when you want to pin GitHub installs to matching
   release tags.
-- Use `--version v1.2.8` to install a matching released set of core, CLI, SDK,
-  API, Web UI, package metadata, and runtime support files. In binary mode,
+- In full binary mode, component pins come from the selected installer script;
+  `--version` changes its displayed installer label. Use the installer from the
+  desired release tag to reproduce that release's independent component pins.
+  In client-only mode, `--version` selects the three client artifacts. In binary mode,
   `--core-version`, `--sdk-version`, `--cli-version`, `--api-version`,
   and `--web-ui-version` can override those components independently; for
   example, `./install.sh --core-version v1.2.24 --sdk-version v0.1.1
 --cli-version v1.2.24 --api-version v1.2.24 --web-ui-version v1.2.24`.
+- `MN_DEFAULT_WEB_UI_SERVER_VERSION` pins the native proxy independently of the
+  API. A client release using `--no-web-ui-server` retains that proxy pin so full
+  installs continue requesting a published artifact. `MN_WEB_UI_SERVER_VERSION`
+  overrides it explicitly.
 - Binary installs download `mn-sdk` from the public GAR generic package
   `mirrorneuron-binaries/mn-sdk`: the native `mn-sdk`, `mn-runtime` and
   `mn-native-sdk-grpc` host binaries for the platform, the Linux worker CLI,

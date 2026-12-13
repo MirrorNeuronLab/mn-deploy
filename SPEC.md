@@ -231,14 +231,16 @@ It validates compatible Python pins and built wheels, verifies GAR publication,
 then writes component metadata and a new immutable support snapshot. It commits
 the generated `mn-deploy` files and pushes `origin/main`.
 Support and package-index defaults advance independently of the installer/Core
-version; URL downloads honor those respective pins. Historical explicit
-installer versions continue selecting their historical support and inventory.
+version; URL downloads honor those respective pins. Full binary installs use
+the component/support pins embedded in the installer script, while client-only
+`--version` selects client artifacts. Historical installer scripts retain their
+own support and inventory pins.
 `--publish-scripts` copies the finalized installer and uninstaller to
 `/Users/homer/Projects/mn-website/public` and commits and pushes them to
 `origin/main`. `--remove-old-versions` requires that flag. Cleanup starts after
 all selected releases are verified and both pushes succeed. Its scope is the
-previous Python and npm pins replaced by the apply and the recorded Docker
-digests whose tags moved and that have no remaining tags. Pending finalization
+recorded Docker digests whose tags moved and that have no remaining tags.
+Python/npm versions are retained for installed consumers and immutable snapshots. Pending finalization
 can resume after a Git or GAR failure. Source repositories and the paths
 being published must be clean when starting apply.
 Python retry caches reuse complete, checksum-validated package builds across
@@ -256,6 +258,24 @@ with `--apply`; its read-only `--plan` is the default and uses an explicitly sel
 or `python3` on PATH when that environment is absent. Planning requires Python
 3.12 with `packaging` and `tomllib`; publishing retains the Python 3.12 contract.
 Preview never prepares an environment or installs dependencies.
+
+Aggregate preparation commits metadata locally, including matching SDK Python,
+Cargo workspace and lockfile versions. A disposable candidate inventory allows
+the pre-preparation gate to validate changed sources; resumes verify the frozen
+inventory. Component branches and tags are pushed only after GAR verification.
+Generic release reuse requires every payload and checksum, not version existence.
+Original generic build bytes are retained across interrupted uploads.
+
+The SDK inventory's `source_paths` includes its Rust workspace and the sibling
+Membrane native workspace. Those source revisions are verified and staged together.
+The Web UI proxy has an independent installer pin, retained when client publication
+explicitly skips that artifact.
+
+Binary runtime installs prepare and verify native downloads, catalog and Python
+dependency wheels before stopping owned host services. Activation backs up the
+previous venv and generated configuration. A failed replacement restores those
+files and attempts to restart a previously ready runtime. Fresh clients remain
+available if Podman/preflight fails. User data and job-owned workers are preserved.
 
 - Installation, removal, service control, state clearing, registry setup, and
   publishing are state-changing operations and require explicit invocation.

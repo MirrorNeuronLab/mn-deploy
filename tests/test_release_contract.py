@@ -130,7 +130,7 @@ python3() {
 PUBLISH_PYTHON=python3
 prepare_install_support_snapshot() { :; }
 set_installer_default_version() { printf 'PIN:%s=%s\\n' "$1" "$2"; }
-commit_and_push_if_changed() {
+commit_if_changed() {
   printf 'COMMIT:%s' "$1"
   shift 2
   printf ' <%s>' "$@"
@@ -154,6 +154,7 @@ prepare_release_metadata
     assert result.stdout.splitlines() == [
         "PIN:MN_DEFAULT_CORE_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_WEB_UI_VERSION=v1.3.55",
+        "PIN:MN_DEFAULT_WEB_UI_SERVER_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_CLIENT_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_CLI_VERSION=v1.3.55",
         "PIN:MN_DEFAULT_API_VERSION=v1.3.55",

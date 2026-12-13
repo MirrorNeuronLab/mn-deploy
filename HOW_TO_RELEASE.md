@@ -40,16 +40,19 @@ Run the orchestrator from `mn-deploy`:
 
 The command:
 
-1. verifies every release worktree is clean, on `main`, and synchronized;
-2. selects per-package versions, updates installer defaults, and creates the
-   immutable installer-support snapshot before tagging;
+1. verifies every release worktree is clean, on `main`, and synchronized, then
+   validates a disposable candidate package index with the runtime gate;
+2. selects per-package versions, updates installer defaults, and locally commits
+   the immutable installer-support snapshot before tagging. SDK Python, Cargo
+   workspace and lockfile versions advance together;
 3. creates local annotated tags needed by tag-derived builds;
 4. builds, publishes, and verifies all artifacts from the local sibling
    worktrees in GAR;
-5. pushes the source tags only after GAR verification succeeds; and
+5. atomically pushes each repository's prepared `main` and source tag only after
+   GAR verification succeeds; and
 6. updates named blueprint dependency pins and records the release.
 
-If publishing fails, the tags remain local and can be reused by a retry as long
+If publishing fails, prepared commits and tags remain local and can be reused by a retry as long
 as they still point at `HEAD`. A remote release tag is treated as immutable and
 causes a new aggregate release attempt to stop.
 
@@ -131,6 +134,10 @@ Each publisher also supports a dry run or focused backfill. For example:
 The Python publisher verifies every locally built distribution filename after
 upload. The Web UI publisher compares the local tarball integrity with GAR.
 The runtime publishers verify the immutable version and `latest` image tags.
+Aggregate retries verify every installer-required file and checksum of existing
+generic packages, including all native platforms and every skill in the manifest.
+Original generic build bytes stay under `dist/generic-releases/` until publication
+finishes, so a partial upload can resume without rebuilding different bytes.
 
 ## Tags and GitHub workflows
 
@@ -144,12 +151,13 @@ version, and run the release again.
 
 ## Post-release pins
 
-Installer defaults are committed before release tags are created, so tagged
+Installer defaults are committed locally before release tags are created, so tagged
 installers and support snapshots describe the same package set. After GAR
 verification and tag pushes, finalization updates exact requirements by package
 name and GAR dependency records in the optional blueprint checkout. Blueprint
 identity versions, external package pins, and compatibility ranges are preserved.
-The confirmed destinations are appended to `released.md`.
+The confirmed destinations are appended to `released.md`. Prepared installer pins
+are not pushed to `main` before their artifacts have passed verification.
 
 ## Automatic and independent versions
 
@@ -170,7 +178,8 @@ An existing dedicated environment using another Python minor is recreated with
 Python 3.12 before publishing dependencies are installed. `MN_PUBLISH_PYTHON`
 remains an explicit selection and must already satisfy the publishing requirements.
 
-Each package index entry records a source fingerprint. Changes to tracked
+Each package index entry records a source fingerprint. The SDK also declares
+`source_paths` for its Rust workspace and sibling Membrane native sources. Changes to tracked
 package inputs or shared repository build files increment that package's patch;
 unchanged packages reuse their previous version when dependencies permit it.
 The planner checks all indexed projects' runtime and optional dependencies,
@@ -189,10 +198,11 @@ The Python publisher rejects dirty or changed sources when a prepared source
 fingerprint is present and checks the frozen index's declared dependencies
 before building or replacing local artifacts. It verifies wheel metadata against
 the index and rejects internal dependency conflicts, including optional blueprint capabilities, before
-any upload. Binary installation preserves snapshot package pins, applies explicit
-component overrides to the constraints, constrains dependency resolution to the
-release inventory, and runs `pip check` before startup. Constraints pin internal
-packages; they are not a cross-platform lock of every third-party dependency.
+any upload. Binary installation selects the explicit SDK wheel, resolves and
+caches its dependency wheels before replacement, then installs from that
+wheelhouse and runs `pip check` before startup. Third-party dependencies are
+resolved for the selected platform; the release inventory is not a complete
+cross-platform dependency lock.
 Python builds use temporary archives of clean committed repositories, retaining
 shared build configuration and SDK component layout. Standalone projects in a
 custom index are copied to temporary sources. Backend-generated `build/` and
@@ -202,9 +212,9 @@ Archive extraction requires a current Python 3.12+ with `tarfile.data_filter`.
 
 After a failure, use the printed explicit version and `--resume-from` phase.
 Do not use automatic version selection to retry a partially published release.
-Resumes allow committed deployment tooling fixes but reject changed installer,
-Compose, package-index, or release-snapshot inputs. Python resumes also
-require package sources to remain at the prepared tags.
+Resumes allow unpublished prepared commits and committed deployment tooling fixes
+but reject changed installer, Compose, package-index, or release-snapshot inputs.
+Artifact resumes require component sources to remain at the prepared tags.
 An incompatible frozen package set cannot be repaired by resuming the Python
 phase. Preserve its tags and immutable snapshot, then prepare a new aggregate
 version with the corrected planner. For the failed `v1.3.58` set:

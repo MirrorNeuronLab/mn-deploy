@@ -14,16 +14,17 @@ project=${MN_GAR_PROJECT:-mirrorneuron-public-packages}
 location=${MN_GAR_LOCATION:-us-central1}
 repository=${MN_MOTIFS_GAR_REPOSITORY:-mirrorneuron-binaries}
 output=""
+artifacts=""
 ref=""
 apply=false
 usage() {
-  echo "Usage: scripts/publish/publish-component.sh motifs --version vX.Y.Z [--project P] [--location L] [--repository R] [--ref GIT_REF] [--output DIR] [--apply]"
+  echo "Usage: scripts/publish/publish-component.sh motifs --version vX.Y.Z [--project P] [--location L] [--repository R] [--ref GIT_REF] [--output DIR | --artifacts DIR] [--apply]"
   echo "Archives the sibling mn-motifs checkout at tag vX.Y.Z, or at a clean HEAD when that tag does not exist."
   echo "--output DIR writes the release into DIR without uploading."
 }
 while [ "$#" -gt 0 ]; do
   case "$1" in
-  --version | --project | --location | --repository | --output | --ref)
+  --version | --project | --location | --repository | --output | --ref | --artifacts)
     if [[ $# -lt 2 || -z $2 ]]; then
       printf 'error: %s requires a value\n' "$1" >&2
       exit 2
@@ -34,6 +35,7 @@ while [ "$#" -gt 0 ]; do
     --location) location=$2 ;;
     --repository) repository=$2 ;;
     --output) output=$2 ;;
+    --artifacts) artifacts=$2 ;;
     --ref) ref=$2 ;;
     esac
     shift 2
@@ -52,6 +54,10 @@ while [ "$#" -gt 0 ]; do
     ;;
   esac
 done
+[ -z "$output" ] || [ -z "$artifacts" ] || {
+  echo "--output and --artifacts are mutually exclusive" >&2
+  exit 2
+}
 version="v${version#v}"
 "$scripts/release/client-artifacts.sh" tag "$version" >/dev/null
 printf '%s\n' "$location/$project/$repository/mn-motifs@$version/mn-motifs.tar.gz"
@@ -61,6 +67,10 @@ workspace=${MN_MOTIFS_SOURCE_ROOT:-$(cd "$scripts/../.." && pwd)}
 motifs=$workspace/mn-motifs
 stage=$(mktemp -d "${TMPDIR:-/tmp}/mn-motifs-publish.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
+if [ -n "$artifacts" ]; then
+  generic_upload_and_verify "$project" "$location" "$repository" mn-motifs "$version" "$artifacts"
+  exit
+fi
 # Default: the release tag, else a clean HEAD. --ref pins another commit (update-only releases).
 ref=${ref:-refs/tags/$version}
 if [ "$ref" = "refs/tags/$version" ] && ! git -C "$motifs" rev-parse --verify --quiet "$ref^{commit}" >/dev/null; then

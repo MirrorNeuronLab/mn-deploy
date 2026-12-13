@@ -45,6 +45,7 @@ MN_DEFAULT_MOTIFS_VERSION="${MN_DEFAULT_MOTIFS_VERSION:-v1.0.0}"
 MN_DEFAULT_SKILLS_WASM_VERSION="${MN_DEFAULT_SKILLS_WASM_VERSION:-v1.0.0}"
 MN_DEFAULT_CLI_VERSION="${MN_DEFAULT_CLI_VERSION:-v2.0.2}"
 MN_DEFAULT_API_VERSION="${MN_DEFAULT_API_VERSION:-v2.0.2}"
+MN_DEFAULT_WEB_UI_SERVER_VERSION="${MN_DEFAULT_WEB_UI_SERVER_VERSION:-v2.0.2}"
 # Web UI is a GAR npm package (the installer strips the leading `v`).
 MN_DEFAULT_WEB_UI_VERSION="${MN_DEFAULT_WEB_UI_VERSION:-v1.4.4}"
 # Additional pip packages are selected from the versioned package index.
@@ -316,7 +317,7 @@ Common options:
   --yes, -y          Use component defaults and require non-interactive sudo.
   --no-start         Prepare selected services without starting them.
   --no-web-ui        Skip the Web UI.
-  --version TAG      Select a release.
+  --version TAG      Client mode: select artifacts. Full mode: installer label.
   --reset            Permanently clear existing data; always requires typing YES.
   --start-podman     Start an existing Podman installation and exit.
   --detect-only      Print installation status as JSON without making changes.
@@ -1450,6 +1451,7 @@ function mn_install_sdk_environment() (
   if [ "$context" = Y ]; then extras+=",context"; fi
   local -a index_args=(--index-url "$(mn_python_index_url)")
   index_args+=(--extra-index-url "${MN_PIP_EXTRA_INDEX_URL:-${MN_PYTHON_EXTRA_INDEX_URL:-https://pypi.org/simple}}")
+  if [ -n "${MN_SDK_WHEELHOUSE:-}" ]; then index_args=(--no-index --find-links "$MN_SDK_WHEELHOUSE"); fi
   "$VENV_DIR/bin/python" -m pip install "${index_args[@]}" "${wheel}[${extras}]" || exit 1
   # Core's Python worker bridge installs this same wheel on the selected node.
   mkdir -p "$wheel_root" || exit 1
@@ -1470,6 +1472,7 @@ function mn_install_sdk_environment() (
     "$VENV_DIR/bin/python" -I -m mn_sdk.integrations.local_providers --skills "$skills_root" || exit 1
   fi
   "$VENV_DIR/bin/python" -I -c 'import mn_sdk; from mn_sdk.blueprints import compile_blueprint' || exit 1
+  "$VENV_DIR/bin/python" -m pip check || exit 1
   "$VENV_DIR/bin/mn-runtime" --version >/dev/null
 )
 
@@ -1520,9 +1523,9 @@ function mn_sdk_release_file() {
 # checks the index's sha256 for the file. Releases before the wheel moved to the
 # index still carry it in the mn-sdk generic package, so fall back to that.
 function mn_fetch_sdk_wheel() {
-  local version=$1 dir=$2 wheel
+  local version=$1 dir=$2 wheel python="${MN_SDK_FETCH_PYTHON:-$VENV_DIR/bin/python}"
   wheel="$dir/mn_sdk-${version#v}-py3-none-any.whl"
-  if "$VENV_DIR/bin/python" -m pip download --quiet --no-deps --only-binary=:all: --dest "$dir" \
+  if "$python" -m pip download --quiet --no-deps --only-binary=:all: --dest "$dir" \
     --index-url "$(mn_python_index_url)" \
     "mn-sdk==${version#v}" >/dev/null 2>&1 && [ -f "$wheel" ]; then
     printf '%s\n' "$wheel"
@@ -1544,26 +1547,134 @@ function mn_fetch_motifs() {
   esac
 }
 
-function mn_install_released_sdk() (
-  local version=$1 context=$2 motifs_version=${3:-$MN_DEFAULT_MOTIFS_VERSION} target worker stage name wheel
+function mn_prepare_released_sdk() (
+  local version=$1 context=$2 motifs_version=$3 stage=$4 target worker name wheel extras=source-providers
   set -e
   target="$(mn_client_target)" || exit 1
   worker="$(mn_linux_worker_target)" || exit 1
-  stage="$(mktemp -d "${TMPDIR:-/tmp}/mn-sdk-release.XXXXXXXX")" || exit 1
-  trap 'rm -rf -- "$stage"' EXIT
-  mkdir -p "$VENV_DIR/bin" "$VENV_DIR/share/mn-sdk/worker" "$stage/mn-motifs" || exit 1
+  mkdir -p "$stage/bin" "$stage/worker" "$stage/mn-motifs" "$stage/wheels" || exit 1
   for name in mn-sdk mn-runtime mn-native-sdk-grpc; do
-    mn_sdk_release_file "$name-$target" "$VENV_DIR/bin/$name" "$version" || exit 1
-    chmod 755 "$VENV_DIR/bin/$name" || exit 1
+    mn_sdk_release_file "$name-$target" "$stage/bin/$name" "$version" || exit 1
+    chmod 755 "$stage/bin/$name" || exit 1
+    "$stage/bin/$name" --version >/dev/null || exit 1
   done
   # Sandbox and container workers run the Linux CLI for this CPU.
-  mn_sdk_release_file "mn-sdk-$worker" "$VENV_DIR/share/mn-sdk/worker/mn-sdk" "$version" || exit 1
-  chmod 755 "$VENV_DIR/share/mn-sdk/worker/mn-sdk" || exit 1
+  if [ "$worker" = "$target" ]; then
+    cp "$stage/bin/mn-sdk" "$stage/worker/mn-sdk" || exit 1
+  else
+    mn_sdk_release_file "mn-sdk-$worker" "$stage/worker/mn-sdk" "$version" || exit 1
+  fi
+  chmod 755 "$stage/worker/mn-sdk" || exit 1
+  MN_SDK_FETCH_PYTHON="$MN_PYTHON_BIN"
   wheel="$(mn_fetch_sdk_wheel "$version" "$stage")" || exit 1
   mn_fetch_motifs "v${motifs_version#v}" "$version" "$stage/mn-motifs.tar.gz" || exit 1
   tar -xzf "$stage/mn-motifs.tar.gz" -C "$stage/mn-motifs" || exit 1
+  "$stage/bin/mn-sdk" agent "$stage/mn-motifs" mn-motifs.worker_python_host@1 >/dev/null || exit 1
+  [ "$context" != Y ] || extras+=,context
+  "$MN_PYTHON_BIN" -m pip wheel --only-binary=:all: --wheel-dir "$stage/wheels" \
+    --index-url "$(mn_python_index_url)" \
+    --extra-index-url "${MN_PIP_EXTRA_INDEX_URL:-${MN_PYTHON_EXTRA_INDEX_URL:-https://pypi.org/simple}}" \
+    "${wheel}[${extras}]" || exit 1
+)
+
+function mn_install_released_sdk() (
+  local version=$1 context=$2 motifs_version=${3:-$MN_DEFAULT_MOTIFS_VERSION} wheel
+  stage="${MN_SDK_RELEASE_STAGE:-}"
+  set -e
+  if [ -z "$stage" ]; then
+    stage="$(mktemp -d "${TMPDIR:-/tmp}/mn-sdk-release.XXXXXXXX")" || exit 1
+    trap 'rm -rf -- "$stage"' EXIT
+    mn_prepare_released_sdk "$version" "$context" "$motifs_version" "$stage" || exit 1
+  fi
+  mkdir -p "$VENV_DIR/bin" "$VENV_DIR/share/mn-sdk/worker" || exit 1
+  cp "$stage/bin/"* "$VENV_DIR/bin/" || exit 1
+  cp "$stage/worker/mn-sdk" "$VENV_DIR/share/mn-sdk/worker/mn-sdk" || exit 1
+  wheel="$stage/wheels/mn_sdk-${version#v}-py3-none-any.whl"
+  MN_SDK_WHEELHOUSE="$stage/wheels"
   mn_install_sdk_environment "$wheel" "$stage/mn-motifs" "" "$context"
 )
+
+# Prepare replacements before stopping services. Backups remain at their
+# original paths on rollback so Python entrypoint shebangs stay valid.
+function mn_binary_begin_install() {
+  MN_BINARY_BACKUP="$(mktemp -d "$INSTALL_DIR/.release-install.XXXXXXXX")" || return 1
+  chmod 700 "$MN_BINARY_BACKUP"
+  mkdir -p "$MN_BINARY_BACKUP/saved/bin" "$MN_BINARY_BACKUP/saved/package-index"
+  MN_BINARY_ACTIVATED=N
+  MN_BINARY_STOPPED=N
+  MN_BINARY_WAS_RUNNING=N
+  MN_BINARY_HAD_RUNTIME=N
+  if [ -e "$VENV_DIR" ] || [ -L "$VENV_DIR" ]; then MN_BINARY_HAD_RUNTIME=Y; fi
+  local item
+  for item in bin/mn bin/mn-api bin/mn-client-support bin/mn-web-ui-server bin/mn-sdk bin/mn-runtime server.sh install_metadata.json docker-compose.yml docker-compose.env package-index/python-packages.toml client-current webui web-ui-source; do
+    if [ -f "$INSTALL_DIR/$item" ] || [ -L "$INSTALL_DIR/$item" ]; then
+      cp -pP "$INSTALL_DIR/$item" "$MN_BINARY_BACKUP/saved/$item" || return 1
+    fi
+  done
+  if [ -f "$INSTALL_METADATA_FILE" ]; then cp -p "$INSTALL_METADATA_FILE" "$MN_BINARY_BACKUP/install_metadata.json"; fi
+  MN_BINARY_OLD_IMAGE=""
+  trap 'mn_binary_install_exit; mn_reset_release_lock' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
+function mn_binary_install_exit() {
+  local status=$? item
+  [ -d "${MN_BINARY_BACKUP:-}" ] || return 0
+  # A fresh client remains useful when Podman or release preflight is unavailable.
+  if [ "$MN_BINARY_ACTIVATED" = N ] && [ "$MN_BINARY_HAD_RUNTIME" = N ] && [ ! -L "$MN_BINARY_BACKUP/saved/client-current" ]; then
+    rm -rf "$MN_BINARY_BACKUP"
+    MN_BINARY_BACKUP=""
+    return 0
+  fi
+  if [ "$status" -ne 0 ]; then
+    if [ "$MN_BINARY_ACTIVATED" = Y ]; then
+      if compgen -G "$INSTALL_DIR/.pids/*.pid" >/dev/null && [ -x "$INSTALL_DIR/venv/bin/mn-runtime" ]; then
+        MN_HOME="$INSTALL_DIR" "$INSTALL_DIR/venv/bin/mn-runtime" stop >/dev/null 2>&1 || {
+          print_error "Could not stop the replacement runtime. Recovery files: $MN_BINARY_BACKUP"
+          return 1
+        }
+      fi
+      rm -rf "$INSTALL_DIR/venv"
+      if [ -e "$MN_BINARY_BACKUP/venv" ] || [ -L "$MN_BINARY_BACKUP/venv" ]; then
+        mv "$MN_BINARY_BACKUP/venv" "$INSTALL_DIR/venv" || return 1
+      fi
+    fi
+    for item in bin/mn bin/mn-api bin/mn-client-support bin/mn-web-ui-server bin/mn-sdk bin/mn-runtime server.sh install_metadata.json docker-compose.yml docker-compose.env package-index/python-packages.toml client-current webui web-ui-source; do
+      if [ -f "$MN_BINARY_BACKUP/saved/$item" ] || [ -L "$MN_BINARY_BACKUP/saved/$item" ]; then
+        rm -f "$INSTALL_DIR/$item"
+        cp -pP "$MN_BINARY_BACKUP/saved/$item" "$INSTALL_DIR/$item" || return 1
+      elif [ -f "$INSTALL_DIR/$item" ] || [ -L "$INSTALL_DIR/$item" ]; then
+        rm -f "$INSTALL_DIR/$item" || return 1
+      fi
+    done
+    if [ "$MN_BINARY_ACTIVATED" = Y ] && [ -n "$MN_BINARY_OLD_IMAGE" ]; then
+      podman image tag "$MN_BINARY_OLD_IMAGE" mirror-neuron-core:latest || return 1
+    fi
+    print_warning "Restored the previous runtime files after installation failed."
+    if [ "$MN_BINARY_STOPPED" = Y ] && [ "$MN_BINARY_WAS_RUNNING" = Y ]; then
+      MN_HOME="$INSTALL_DIR" "$INSTALL_DIR/venv/bin/mn-runtime" start >/dev/null 2>&1 ||
+        print_warning "Previous runtime could not restart. Next: run mn-runtime start."
+    fi
+  fi
+  rm -rf "$MN_BINARY_BACKUP"
+  MN_BINARY_BACKUP=""
+}
+
+function mn_binary_activate_install() {
+  local old_runtime="$INSTALL_DIR/venv/bin/mn-runtime"
+  if [ -x "$old_runtime" ]; then
+    if MN_HOME="$INSTALL_DIR" "$old_runtime" status --json >/dev/null 2>&1; then MN_BINARY_WAS_RUNNING=Y; fi
+    MN_BINARY_STOPPED=Y
+    MN_HOME="$INSTALL_DIR" "$old_runtime" stop || return 1
+  elif compgen -G "$INSTALL_DIR/.pids/*.pid" >/dev/null; then
+    print_error "Cannot stop owned host services without the installed mn-runtime. Repair that executable before reinstalling."
+    return 1
+  fi
+  if [ -e "$VENV_DIR" ] || [ -L "$VENV_DIR" ]; then mv "$VENV_DIR" "$MN_BINARY_BACKUP/venv" || return 1; fi
+  MN_BINARY_ACTIVATED=Y
+  mn_stop_runtime_containers_for_reinstall
+}
 
 function mn_configure_installed_runtime() {
   print_step "Preparing WAC $MN_WAC_VERSION for WebAssembly blueprints"
@@ -2606,7 +2717,12 @@ function mn_stage_client_commands() {
       repo=mn-cli
       ref="$cli_tag"
       ;;
-    mn-api | mn-web-ui-server)
+    mn-web-ui-server)
+      repo=mn-api
+      ref="${MN_WEB_UI_SERVER_VERSION:-${MN_API_VERSION_OVERRIDE:-$MN_DEFAULT_WEB_UI_SERVER_VERSION}}"
+      ref="v${ref#v}"
+      ;;
+    mn-api)
       repo=mn-api
       ref="$api_tag"
       ;;
@@ -2684,6 +2800,7 @@ function mn_install_web_package() {
     if [ -z "$source" ] || { [ ! -f "$source/dist/index.html" ] && [ ! -f "$source/index.html" ]; }; then
       continue
     fi
+    [ "${MN_WEB_UI_STAGE_ONLY:-N}" != Y ] || return 0
     source="$(cd "$source" && pwd -P)"
     if [ -L "$destination" ] || [ ! -e "$destination" ]; then
       ln -sfn "$source" "$destination"
@@ -2698,7 +2815,7 @@ function mn_install_web_package() {
   local registry="${MN_WEB_UI_NPM_REGISTRY:-https://${MN_GAR_LOCATION:-$MN_DEFAULT_PYTHON_GAR_LOCATION}-npm.pkg.dev/${MN_GAR_PROJECT:-$MN_DEFAULT_CORE_GAR_PROJECT}/${MN_GAR_NPM_REPOSITORY:-$MN_DEFAULT_WEB_UI_GAR_NPM_REPOSITORY}/}"
   local version="${MN_WEB_UI_PACKAGE_VERSION:-${MN_DEFAULT_WEB_UI_VERSION#v}}"
   print_step "Installing the Web UI assets for the native server"
-  "${VENV_DIR}/bin/python" - "$INSTALL_DIR" "$registry" "$version" <<'PY_WEB_DIST'
+  "${MN_WEB_UI_PYTHON:-${VENV_DIR}/bin/python}" - "$INSTALL_DIR" "$registry" "$version" "${MN_WEB_UI_STAGE_ONLY:-N}" <<'PY_WEB_DIST'
 import base64, hashlib, json, os, shutil, sys, tarfile, tempfile, urllib.request
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
@@ -2735,6 +2852,8 @@ if not (target / "dist/index.html").is_file():
         if not (tmp / "site/dist/index.html").is_file():
             raise SystemExit("Web UI package is missing dist/index.html.")
         os.rename(tmp / "site", target)
+if sys.argv[4] == "Y":
+    raise SystemExit(0)
 for name in ("webui", "web-ui-source"):
     link = home / name
     if link.is_symlink() or not link.exists():
@@ -2895,7 +3014,7 @@ Usage: ./$script_name [options]
 Installs MirrorNeuron from released artifacts and packages. Choose components with the options below.
 
 Options:
-  --version TAG                 Install this release version. Default: ${MN_DEFAULT_INSTALL_VERSION}.
+  --version TAG                 Installer label (client-only: artifact version). Default: ${MN_DEFAULT_INSTALL_VERSION}.
   --yes                         Use component defaults and require non-interactive sudo.
   --interactive                 Ask each install question before proceeding.
   --reset                       Permanently clear runtime data first; requires typing YES.
@@ -2916,11 +3035,11 @@ Client component options:
   --api / --no-api
 
 Release options:
-  --version TAG                 Set the common default release for all components.
+  --version TAG                 Full installs retain this script's independent component pins.
   --core-version TAG            Pin MirrorNeuron core. Env: MN_CORE_VERSION.
   --sdk-version TAG             Pin mn-sdk. Env: MN_SDK_VERSION. Default: ${MN_DEFAULT_SDK_VERSION}.
-  --cli-version TAG             Pin the native mn CLI. Env: MN_CLI_VERSION.
-  --api-version TAG             Pin the native mn-api server. Env: MN_API_VERSION.
+  --cli-version TAG             Pin the mn Wasm CLI. Env: MN_CLI_VERSION.
+  --api-version TAG             Pin the mn-api Wasm component. Env: MN_API_VERSION.
   --web-ui-version TAG          Pin mirrorneuron-web-ui. Env: MN_WEB_UI_VERSION.
   --gar-project PROJECT         Same as MN_GAR_PROJECT. Overrides the default public package index.
   --gar-location LOCATION       Same as MN_GAR_LOCATION. Default: us-central1.
@@ -3513,7 +3632,7 @@ EOF
       exit 1
     fi
 
-    podman image tag "$image" mirror-neuron-core:latest
+    if [ "${MN_CORE_STAGE_ONLY:-N}" != Y ]; then podman image tag "$image" mirror-neuron-core:latest; fi
     mkdir -p "$INSTALL_DIR"
     "$MN_PYTHON_BIN" - "$INSTALL_METADATA_FILE" "$tag" "$image" "$image_digest" "$image_revision" <<'PY_METADATA'
 import json, os, sys, tempfile
@@ -3923,25 +4042,31 @@ EOF
   mn_print_install_summary
   mn_report_system
   require_cmd curl
+  mn_binary_begin_install || return 1
   mn_install_client_stage
-
   mn_begin_runtime_install || return 1
   # Blueprint skill dependencies resolve from this index at runtime.
   mn_ensure_python_package_index_file
   resolve_python_runtime
   ensure_pip
-  if [ "$MN_EXISTING_INSTALL" = "Y" ]; then mn_remove_existing_install_paths; fi
+  MN_BINARY_OLD_IMAGE="$(podman image inspect --format '{{.Id}}' mirror-neuron-core:latest 2>/dev/null || true)"
 
   print_step "Installing MirrorNeuron Core ${CORE_INSTALL_VERSION}"
-  (install_core_from_release) &
+  (MN_CORE_STAGE_ONLY=Y INSTALL_METADATA_FILE="$MN_BINARY_BACKUP/install_metadata.json" install_core_from_release) &
   spinner $! "Installing Core runtime"
+  mn_run_logged "Preparing SDK release" mn_prepare_released_sdk "$SDK_INSTALL_VERSION" "$INSTALL_CONTEXT_ENGINE" "$MOTIFS_INSTALL_VERSION" "$MN_BINARY_BACKUP/sdk" || return 1
+  # Cache npm assets without switching the active site during preflight.
+  (MN_WEB_UI_PYTHON="$MN_PYTHON_BIN" MN_WEB_UI_STAGE_ONLY=Y mn_install_web_package "${MN_WEB_UI_DIST_DIR:-}") || return 1
+  mn_binary_activate_install || return 1
+  podman image tag "$(core_gar_image_for_tag "$CORE_RELEASE_TAG")" mirror-neuron-core:latest
+  cp "$MN_BINARY_BACKUP/install_metadata.json" "$INSTALL_METADATA_FILE"
   print_step "Writing Compose runtime configuration"
   write_runtime_compose_files
 
   print_step "Installing mn-sdk ${SDK_INSTALL_VERSION}"
   (
     "$MN_PYTHON_BIN" -m venv "$VENV_DIR" >/dev/null 2>&1
-    run_quiet "pip-upgrade" "$VENV_DIR/bin/pip" install --upgrade pip
+    MN_SDK_RELEASE_STAGE="$MN_BINARY_BACKUP/sdk"
     run_quiet "install-mn-sdk" mn_install_released_sdk "$SDK_INSTALL_VERSION" "$INSTALL_CONTEXT_ENGINE" "$MOTIFS_INSTALL_VERSION"
   ) &
   spinner $! "Installing mn-sdk and its host services"
@@ -3957,6 +4082,7 @@ EOF
     print_detail "API: mn-api"
   fi
   mn_finish_runtime_install
+  mn_binary_install_exit
   mn_print_install_complete
 }
 
