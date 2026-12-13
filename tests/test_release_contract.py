@@ -29,7 +29,9 @@ validator = module("validate-python-dists.py")
 stager = module("stage-python-sources.py")
 
 
-def test_wasmtime_resolution_uses_installed_client_and_rejects_invalid_override(tmp_path):
+def test_wasmtime_resolution_uses_installed_client_and_rejects_invalid_override(
+    tmp_path,
+):
     home = tmp_path / "runtime home"
     engine = home / "client-current/bin/wasmtime"
     engine.parent.mkdir(parents=True)
@@ -43,8 +45,10 @@ def test_wasmtime_resolution_uses_installed_client_and_rejects_invalid_override(
     assert found.returncode == 0, found.stderr
     assert Path(found.stdout.strip()).resolve() == engine.resolve()
     missing = subprocess.run(
-        command, env={**env, "MN_WASMTIME_BIN": str(home / "missing")},
-        capture_output=True, text=True,
+        command,
+        env={**env, "MN_WASMTIME_BIN": str(home / "missing")},
+        capture_output=True,
+        text=True,
     )
     assert missing.returncode != 0
     assert "set MN_WASMTIME_BIN" in missing.stderr
