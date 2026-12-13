@@ -29,6 +29,27 @@ validator = module("validate-python-dists.py")
 stager = module("stage-python-sources.py")
 
 
+def test_wasmtime_resolution_uses_installed_client_and_rejects_invalid_override(tmp_path):
+    home = tmp_path / "runtime home"
+    engine = home / "client-current/bin/wasmtime"
+    engine.parent.mkdir(parents=True)
+    engine.write_text("#!/bin/sh\nexit 0\n")
+    engine.chmod(0o755)
+    common = SCRIPTS / "release/common.sh"
+    command = ["bash", "-c", 'source "$1"; release_wasmtime', "test", str(common)]
+    env = {**os.environ, "PATH": "/usr/bin:/bin", "MN_HOME": str(home)}
+    env.pop("MN_WASMTIME_BIN", None)
+    found = subprocess.run(command, env=env, capture_output=True, text=True)
+    assert found.returncode == 0, found.stderr
+    assert Path(found.stdout.strip()).resolve() == engine.resolve()
+    missing = subprocess.run(
+        command, env={**env, "MN_WASMTIME_BIN": str(home / "missing")},
+        capture_output=True, text=True,
+    )
+    assert missing.returncode != 0
+    assert "set MN_WASMTIME_BIN" in missing.stderr
+
+
 def test_tagged_wasm_publish_retains_original_build_after_upload_failure(tmp_path):
     tools = tmp_path / "tools"
     tools.mkdir()

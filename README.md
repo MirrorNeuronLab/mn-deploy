@@ -76,6 +76,8 @@ reuse it. An existing `WASI_SDK_PATH` or target compiler takes precedence.
 path for callers that already have the `wasm32-wasip2` target.
 
 For a standalone artifact build, use the SDK directory printed by the script.
+The build also needs Wasmtime: it uses `MN_WASMTIME_BIN`, `wasmtime` on `PATH`,
+or the installed client at `${MN_HOME:-$HOME/.mn}/client-current/bin/wasmtime`.
 
 ```bash
 WASI_SDK_PATH=$(./scripts/dev/prepare-dev-toolchain.sh --wasi-only) && export WASI_SDK_PATH

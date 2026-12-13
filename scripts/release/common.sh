@@ -31,6 +31,21 @@ command_exists() {
   command -v "$1" >/dev/null 2>&1
 }
 
+release_wasmtime() {
+  local engine="${MN_WASMTIME_BIN:-}"
+  if [ -z "$engine" ]; then
+    engine="$(command -v wasmtime || true)"
+    if [ -z "$engine" ]; then
+      engine="${MN_HOME:-$HOME/.mn}/client-current/bin/wasmtime"
+    fi
+  fi
+  if ! command_exists "$engine" || [ ! -x "$engine" ]; then
+    printf 'error: Wasmtime was not found or is not executable: %s. Install the MirrorNeuron clients or set MN_WASMTIME_BIN to the Wasmtime executable.\n' "$engine" >&2
+    return 1
+  fi
+  printf '%s/%s\n' "$(cd "$(dirname "$engine")" && pwd -P)" "$(basename "$engine")"
+}
+
 # Use the selected publishing environment, then the operation's system Python.
 release_python() {
   local interpreter="${MN_PUBLISH_PYTHON:-${MN_GAR_PUBLISH_VENV:-$1/.venv-gar-publish}/bin/python}"

@@ -247,6 +247,7 @@ def test_gate_checks_a_candidate_index_before_source_builds(sdk_workspace, tmp_p
     deploy = root / "mn-deploy"
     for source in (
         SCRIPTS / "release/check-runtime.sh",
+        SCRIPTS / "release/common.sh",
         SCRIPTS / "lib/python-package-index.py",
     ):
         target = deploy / "scripts" / source.relative_to(SCRIPTS)
@@ -261,6 +262,7 @@ def test_gate_checks_a_candidate_index_before_source_builds(sdk_workspace, tmp_p
         **os.environ,
         "PATH": f"{tools}:{os.environ['PATH']}",
         "MN_VALIDATION_PYTHON": sys.executable,
+        "MN_WASMTIME_BIN": sys.executable,
     }
     command = ["bash", str(deploy / "scripts/release/check-runtime.sh")]
     planned = subprocess.run(command, env=env, capture_output=True, text=True)

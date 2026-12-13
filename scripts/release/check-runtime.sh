@@ -23,6 +23,10 @@ case "${1:---offline}" in
   exit 2
   ;;
 esac
+# Resolve against the caller's installation before MN_HOME is isolated below.
+source "$DEPLOY_DIR/scripts/release/common.sh"
+engine=$(release_wasmtime)
+export MN_WASMTIME_BIN="$engine"
 test -x "$VALIDATION_PYTHON" || {
   printf 'Set MN_VALIDATION_PYTHON to the provisioned system-test Python environment.\n' >&2
   exit 1
@@ -57,7 +61,6 @@ done
 export MN_RUST_CLIENT_BIN="$VALIDATION_HOME/wasm-bin"
 mkdir -p "$MN_RUST_CLIENT_BIN"
 "$DEPLOY_DIR/scripts/release/client-artifacts.sh" clients "$MN_RUST_CLIENT_BIN" --wasm-only
-engine="${MN_WASMTIME_BIN:-$(command -v wasmtime)}"
 ln -s "$engine" "$MN_RUST_CLIENT_BIN/wasmtime"
 for command in mn mn-api mn-client-support; do
   "$engine" run -C cache=n "$MN_RUST_CLIENT_BIN/mn-client-support.wasm" --print-launcher >"$MN_RUST_CLIENT_BIN/$command"
