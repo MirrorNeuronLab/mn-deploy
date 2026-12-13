@@ -196,6 +196,9 @@ Normal reinstall preserves runtime data in place, including read-only directorie
 symlinks, native-resource records, and OpenShell state. It never copies job data
 into the macOS temporary directory or removes the runtime home. A failed install
 can be retried with the same command; `--reset` remains explicitly destructive.
+Both release and source reinstalls reconcile confirmed native-resource orphans
+before stopping the current runtime. Inconclusive cleanup preserves resources
+and its evidence instead of blocking a retry.
 
 Installer-managed tools and files now default to `~/.mn`: `bin`, `venv`, `python`,
 `uv`, `tmp`, `cache`, and `.config/openshell-mirror-neuron`. `MN_HOME` relocates

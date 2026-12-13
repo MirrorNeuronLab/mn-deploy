@@ -346,6 +346,7 @@ def test_failed_binary_upgrade_restores_files_and_stops_owned_services(
     (home / "client-current").symlink_to("old-generation")
     shell = """source "$1"
 INSTALL_DIR="$2" VENV_DIR="$2/venv" INSTALL_METADATA_FILE="$2/install_metadata.json"
+BIN_DIR="$2/bin"
 mn_reset_release_lock() { :; }
 mn_stop_runtime_containers_for_reinstall() { :; }
 podman() { [ "$1" != image ] || return 0; }

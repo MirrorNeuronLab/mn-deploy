@@ -41,9 +41,16 @@ def test_prepared_release_failure_recommends_publishing_phase(tmp_path):
     functions.parent.mkdir()
     functions.write_text(source)
     result = subprocess.run(
-        ["bash", "-c", 'source "$1"; REPOSITORIES=(mn-deploy); '
-         'VERSION=2.0.2; TAG=v2.0.2; CURRENT_PHASE=prepare; exit 1',
-         "test", str(functions)], capture_output=True, text=True,
+        [
+            "bash",
+            "-c",
+            'source "$1"; REPOSITORIES=(mn-deploy); '
+            "VERSION=2.0.2; TAG=v2.0.2; CURRENT_PHASE=prepare; exit 1",
+            "test",
+            str(functions),
+        ],
+        capture_output=True,
+        text=True,
     )
     assert result.returncode == 1
     assert "--resume-from computer-use" in result.stderr

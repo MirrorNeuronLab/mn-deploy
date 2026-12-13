@@ -285,6 +285,9 @@ dependency wheels before stopping owned host services. Activation backs up the
 previous venv and generated configuration. A failed replacement restores those
 files and attempts to restart a previously ready runtime. Fresh clients remain
 available if Podman/preflight fails. User data and job-owned workers are preserved.
+Activation reconciles confirmed native-resource orphans while the current Core
+and SDK are still available, before stopping host services or moving the venv.
+Inconclusive reconciliation preserves resources and cleanup evidence.
 
 - Installation, removal, service control, state clearing, registry setup, and
   publishing are state-changing operations and require explicit invocation.

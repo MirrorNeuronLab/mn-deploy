@@ -1716,6 +1716,9 @@ function mn_binary_install_exit() {
 
 function mn_binary_activate_install() {
   local old_runtime="$INSTALL_DIR/venv/bin/mn-runtime"
+  # Reconciliation needs the current Core and native SDK, before stop and
+  # before moving their virtual environment into the rollback directory.
+  mn_reconcile_native_resources_before_reinstall
   if [ -x "$old_runtime" ]; then
     if MN_HOME="$INSTALL_DIR" "$old_runtime" status --json >/dev/null 2>&1; then MN_BINARY_WAS_RUNNING=Y; fi
     MN_BINARY_STOPPED=Y
