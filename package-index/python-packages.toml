@@ -352,16 +352,16 @@ name = "mn-sdk"
 path = "mn-sdk/python"
 source_paths = ["mn-sdk/rust", "Membrane/membrane"]
 publish_group = "sdk"
-version = "0.1.3"
+version = "0.1.4"
 installer_groups = ["runtime"]
 binary_default = true
-source_hash = "v2:8348efcf5a3ef0887310eb6521ce0a4eac966b99acd1be9f256a77aa2c0b864f"
+source_hash = "v2:0305e7affc692b733ceae1cdc1f39ebeaa7b3803bca541387494c418c0c02f21"
 
 [[packages]]
 name = "mn-sdk-ext-local-tracing"
 path = "mn-sdk/python/extensions/local_tracing"
 publish_group = "sdk"
-version = "0.1.2"
+version = "0.1.3"
 installer_groups = []
 binary_default = false
-source_hash = "v2:084f1965cb1cd19681c2609c0892cd10591f4996a7604a78e4943eab80c45153"
+source_hash = "v2:557450ee0e04ee2da84c71e472bf865bf48f356596a12937e7a0ac99b09bfabe"
