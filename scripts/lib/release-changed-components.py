@@ -152,12 +152,16 @@ CLIENT_SETTINGS = (
 )
 
 
-def plan(workspace, only, *, include_web_ui_server=True):
+def plan(workspace, only, *, include_web_ui_server=True, python_packages=None):
     deploy = workspace / "mn-deploy"
     source = (deploy / "install.sh").read_text()
     index = deploy / "package-index/python-packages.toml"
     index_source = index.read_text()
     previous = tomllib.loads(index_source)["packages"]
+    if python_packages:
+        unknown = set(python_packages) - {p["name"] for p in previous}
+        if unknown or "python" not in only:
+            raise RuntimeError("--python-packages requires --only python and indexed package names.")
     inventory = module("python-package-index.py")
     # Compute the next package set in a disposable index. Source metadata stays
     # untouched until all selected GAR uploads have succeeded.
@@ -174,6 +178,13 @@ def plan(workspace, only, *, include_web_ui_server=True):
                 write_projects=False,
             )
             avoid_cached_python_versions(prepared, previous, workspace, inventory)
+            if python_packages:
+                filtered = prepared.read_text()
+                for package in previous:
+                    if package["name"] not in python_packages:
+                        filtered = restore_package(filtered, index_source, package["name"])
+                prepared.write_text(filtered)
+                inventory.verify_dependencies(prepared, workspace)
         prepared_source = prepared.read_text()
     packages = tomllib.loads(prepared_source)["packages"]
     selected = [
@@ -1427,7 +1438,7 @@ def remove_old_versions(args, planned, old_images, directory):
 
 
 def release_options(args):
-    return {
+    options = {
         option: getattr(args, option)
         for option in (
             "project",
@@ -1441,6 +1452,9 @@ def release_options(args):
             "remove_old_versions",
         )
     }
+    if getattr(args, "python_packages", None):
+        options["python_packages"] = sorted(args.python_packages)
+    return options
 
 
 def complete_release(args, workspace, pending, state):
@@ -1553,6 +1567,7 @@ def main():
         help="Also move Docker latest tags to repaired images.",
     )
     parser.add_argument("--gcloud", default=os.environ.get("MN_GCLOUD_BIN", "gcloud"))
+    parser.add_argument("--python-packages", nargs="+", help="Publish only these indexed Python packages; preserve all other package pins.")
     parser.add_argument("--docker", default=os.environ.get("MN_DOCKER_BIN", "docker"))
     parser.add_argument(
         "--no-web-ui-server",
@@ -1615,7 +1630,8 @@ def update(args, workspace, cache):
         complete_release(args, workspace, pending, state)
         return
     planned = plan(
-        workspace, set(args.only), include_web_ui_server=not args.no_web_ui_server
+        workspace, set(args.only), include_web_ui_server=not args.no_web_ui_server,
+        python_packages=getattr(args, "python_packages", None),
     )
     print(
         f"Core stays {planned['core']}; installer stays {planned['runtime']}.",

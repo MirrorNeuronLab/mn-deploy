@@ -107,6 +107,25 @@ def change(root, *repos):
         commit(root / name)
 
 
+def test_python_package_selection_preserves_unselected_pins(workspace):
+    deploy = workspace / "mn-deploy"
+    project = workspace / "mn-web-ui/pyproject.toml"
+    project.write_text('[project]\nname = "unrelated-wheel"\nversion = "1.0.0"\n')
+    commit(project.parent)
+    index = deploy / "package-index/python-packages.toml"
+    original = index.read_text()
+    index.write_text(original + '\n[[packages]]\nname = "unrelated-wheel"\npath = "mn-web-ui"\nversion = "1.0.0"\nsource_hash = "old"\n')
+    change(workspace, "mn-api")
+    complete = repair.plan(workspace, {"python"})
+    assert {p["name"] for p in complete["packages"]} == {"mirrorneuron-api", "unrelated-wheel"}
+    targeted = repair.plan(workspace, {"python"}, python_packages=["mirrorneuron-api"])
+    assert [p["name"] for p in targeted["packages"]] == ["mirrorneuron-api"]
+    assert 'name = "unrelated-wheel"\npath = "mn-web-ui"\nversion = "1.0.0"\nsource_hash = "old"' in targeted["index"]
+    assert "mn-web-ui/pyproject.toml" not in targeted["metadata"]
+    with pytest.raises(RuntimeError, match="indexed package names"):
+        repair.plan(workspace, {"python"}, python_packages=["missing"])
+
+
 def test_preview_plans_only_changed_versions_without_source_writes(workspace):
     change(workspace, "mn-api", "mn-web-ui", "MirrorNeuron", "Membrane")
     before = {

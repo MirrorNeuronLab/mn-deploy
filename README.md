@@ -709,6 +709,11 @@ ensure-context-engine` performs the same package preparation for an existing
 
 ## Python package index
 
+To release only the SDK wheel, matching SDK binaries and clients while keeping
+unrelated skill pins, use `scripts/release.sh changed --only clients sdk python
+--python-packages mn-sdk --no-web-ui-server --plan`, then `--apply` after checking
+the plan. The package selector validates dependency compatibility before builds.
+
 `package-index/python-packages.toml` lists the skill, agent and Membrane Python
 projects. It no longer lists the legacy `mn-python-sdk` packages; the SDK ships
 as the GAR generic package `mn-sdk` (see "SDK"). A new release
