@@ -60,5 +60,8 @@
     "mn-client-support": "3481fff23683e64f354f41e97cc688cf4897d732",
     "mn-cli": "320de7161cc05fe5298cf4b857deb20c1b03d99c",
     "mn-api": "1bac6f3728b1412f09f68524007c57e23e58f86d"
+  },
+  "skills-wasm:v2.0.3": {
+    "tree": "a765debe41608d0b5e081f4bbf67ae2cd74196d5"
   }
 }

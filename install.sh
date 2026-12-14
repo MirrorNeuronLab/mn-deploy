@@ -42,14 +42,14 @@ MN_DEFAULT_SDK_VERSION="${MN_DEFAULT_SDK_VERSION:-v0.1.3}"
 MN_DEFAULT_MOTIFS_VERSION="${MN_DEFAULT_MOTIFS_VERSION:-v2.0.2}"
 # The mn-skills WIT components and components.json (GAR generic mn-skills-wasm).
 # The runtime fetches components on demand; install.sh only records the version.
-MN_DEFAULT_SKILLS_WASM_VERSION="${MN_DEFAULT_SKILLS_WASM_VERSION:-v2.0.2}"
+MN_DEFAULT_SKILLS_WASM_VERSION="${MN_DEFAULT_SKILLS_WASM_VERSION:-v2.0.3}"
 MN_DEFAULT_CLI_VERSION="${MN_DEFAULT_CLI_VERSION:-v2.0.3}"
 MN_DEFAULT_API_VERSION="${MN_DEFAULT_API_VERSION:-v2.0.3}"
 MN_DEFAULT_WEB_UI_SERVER_VERSION="${MN_DEFAULT_WEB_UI_SERVER_VERSION:-v2.0.2}"
 # Web UI is a GAR npm package (the installer strips the leading `v`).
 MN_DEFAULT_WEB_UI_VERSION="${MN_DEFAULT_WEB_UI_VERSION:-v2.0.2}"
 # Additional pip packages are selected from the versioned package index.
-MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION="${MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION:-v2.0.3}"
+MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION="${MN_DEFAULT_AGENT_PACKAGE_INDEX_VERSION:-v2.0.4}"
 # Membrane v2 context engine is a GAR Podman image.
 MN_DEFAULT_MEMBRANE_CONTEXT_ENGINE_VERSION="${MN_DEFAULT_MEMBRANE_CONTEXT_ENGINE_VERSION:-v2.0.2}"
 
@@ -105,7 +105,7 @@ MN_DEFAULT_BLUEPRINT_HOST_URL="${MN_DEFAULT_BLUEPRINT_HOST_URL:-https://mn-bluep
 # Temporary shared access for fresh production installs; not a per-user secret.
 MN_DEFAULT_BLUEPRINT_HOST_TOKEN="mn-blueprint-host-temporary-v1-20261214"
 # Support snapshots can advance independently when repairing component packages.
-MN_DEFAULT_INSTALL_SUPPORT_VERSION="${MN_DEFAULT_INSTALL_SUPPORT_VERSION:-v2.0.3}"
+MN_DEFAULT_INSTALL_SUPPORT_VERSION="${MN_DEFAULT_INSTALL_SUPPORT_VERSION:-v2.0.4}"
 MN_INSTALL_VERSION="${MN_INSTALL_VERSION:-}"
 MN_INSTALL_SCRIPT_NAME="$(basename "$0")"
 if [ -z "${BASH_SOURCE[0]:-}" ] || [ -n "${MN_INSTALL_STREAM_NAME:-}" ]; then MN_INSTALL_SCRIPT_NAME=install.sh; fi

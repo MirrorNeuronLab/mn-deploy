@@ -1,0 +1,367 @@
+# Local source of truth for Python packages published to Google Artifact Registry.
+# Paths are relative to the mirror-neuron-set workspace root.
+
+[[packages]]
+name = "mirrorneuron-actor-review-skill"
+path = "mn-skills/actor_review_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:edfb2cf2fcd4aa0296c62774061954176e10c7522b426144985a20c548e56d2d"
+
+[[packages]]
+name = "mirrorneuron-autonomous-research-skill"
+path = "mn-skills/autonomous_research_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:1adf1ebe0a3fc577535c278013043e11d1bfec607b9254b6332a181182fdd9e7"
+
+[[packages]]
+name = "mirrorneuron-client-report-skill"
+path = "mn-skills/client_report_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:c9184ca94507030d7c64b91d8be89f24f869399364b6a24a7eba6767bce23524"
+
+[[packages]]
+name = "mirrorneuron-code-generation-skill"
+path = "mn-skills/code_generation_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:22dd4b0f8410d76d0cb683e7905b97c9e6fbc11f5b5e32659e2e394df838420f"
+
+[[packages]]
+name = "mirrorneuron-docs-to-markdown-skill"
+path = "mn-skills/docs_to_markdown_skill"
+publish_group = "skill"
+version = "1.3.69"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:2c0f0c61b52631f27a90fe69934f526600ed6169e8b8ba778881a34a149c26a1"
+
+[[packages]]
+name = "mirrorneuron-email-archive-skill"
+path = "mn-skills/email_archive_skill"
+publish_group = "skill"
+version = "0.1.2"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:ff9e35748ab304f84e5f8a27621008d70de565e45fd37b5d7cc3b8aff938bec2"
+
+[[packages]]
+name = "mirrorneuron-evidence-engine-skill"
+path = "mn-skills/evidence_engine_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:9a313a15f0365f83f3023afb995288e61c2384eebdfa2cff858f15e5c7de1e77"
+
+[[packages]]
+name = "mirrorneuron-email-delivery-skill"
+path = "mn-skills/email_delivery_skill"
+publish_group = "skill"
+version = "1.3.60"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:1b7267dc15c1de890c9b88d4b84316c739a4946f3187cf0f43ee7e7ebe5339eb"
+
+[[packages]]
+name = "mirrorneuron-email-receive-agentmail-skill"
+path = "mn-skills/email_receive_agentmail_skill"
+publish_group = "skill"
+version = "1.3.60"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:f50d7835394d7286d3a821f70b87ba0ca22dac368ae8c042fc06b52ea3950386"
+
+[[packages]]
+name = "mirrorneuron-email-send-resend-skill"
+path = "mn-skills/email_send_resend_skill"
+publish_group = "skill"
+version = "1.3.60"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:be90f4216c554cc8e434900fe1fad4b1a16a5f04c9b2be5c5b40e291b2f65336"
+
+[[packages]]
+name = "mirrorneuron-first-draft-slides-skill"
+path = "mn-skills/first_draft_slides_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:00c8ffe32d02f844089c0eccba9ff8a0722e129bc2b55b2ece8ab87189d6e885"
+
+[[packages]]
+name = "mirrorneuron-generate-fake-data-skill"
+path = "mn-skills/generate_fake_data_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:5982cc9728a83ae1289fd9221b2495e5d75b63debe78cbdff6b7c97716472c3a"
+
+[[packages]]
+name = "mirrorneuron-graph-analysis-skill"
+path = "mn-skills/graph_analysis_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:5cc7adc4d1e92597a0c68f03915b6ea1d94725138bdbcfe789f37f2418f4f81a"
+
+[[packages]]
+name = "mirrorneuron-implementation-plan-skill"
+path = "mn-skills/implementation_plan_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:e44466c45cca05dede3b5f329d4896419f93a0e0df95f6648aff223ad8413122"
+
+[[packages]]
+name = "mirrorneuron-live-video-analysis-skill"
+path = "mn-skills/live_video_analysis_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:9b6f142f2a336100508f38bc3f89c6a7afe46b969af538c1b546d296412cfe38"
+
+[[packages]]
+name = "mirrorneuron-macos-logs-skill"
+path = "mn-skills/macos_logs_skill"
+publish_group = "skill"
+version = "1.3.72"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:159c2e30cf528d6adc05da108403d3ef94a21561ec85955046f437486db62eb7"
+
+[[packages]]
+name = "mirrorneuron-market-research-skill"
+path = "mn-skills/market_research_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:bbbab928d7306ea9b2e7891f39ace4088293bc6055d2ab91f646098be6d70d57"
+
+[[packages]]
+name = "mirrorneuron-marketing-email-skill"
+path = "mn-skills/marketing_email_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:6aa1e619bdf83cdb7e234b1950866c7d07bfdc09866abb38489a9d08851ec6be"
+
+[[packages]]
+name = "mirrorneuron-meeting-summary-skill"
+path = "mn-skills/meeting_summary_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:cd11b5af36e4c38d50a9416ad02017380d9619e25bd35e3db1a55111b8b3c561"
+
+[[packages]]
+name = "mirrorneuron-process-map-skill"
+path = "mn-skills/process_map_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:6609d4e5d7e8565c7bb1da2e2f5fdc93affb3a433328c18b33ec9635776b8deb"
+
+[[packages]]
+name = "mirrorneuron-public-research-orchestrator-skill"
+path = "mn-skills/public_research_orchestrator_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:8f4627c8a6cce1321f06a679e5bf72bba99eba51dd660630e9d04ee39803db83"
+
+[[packages]]
+name = "mirrorneuron-scoring-framework-skill"
+path = "mn-skills/scoring_framework_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:a6f45419c5d93be5ec4f35411ab8d0c7979c7b22632eb9b3c247ad6d1ef17bcb"
+
+[[packages]]
+name = "mirrorneuron-spreadsheet-analysis-skill"
+path = "mn-skills/spreadsheet_analysis_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:06753386bdc6992deb3ecfcb7b75461043263c36569825daa60287e9624eb057"
+
+[[packages]]
+name = "mirrorneuron-text-analysis-skill"
+path = "mn-skills/text_analysis_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:39162dfac68413815fda4944856c771b2b1a0c9c27538be2d45b6b0064945c31"
+
+[[packages]]
+name = "mirrorneuron-temporal-graph-skill"
+path = "mn-skills/temporal_graph_skill"
+publish_group = "skill"
+version = "1.3.71"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:5314954cbcffc9fd5a6b091ef0b300aefac5d1a436d1f0e1c3cd0d08575eca33"
+
+[[packages]]
+name = "mirrorneuron-vendor-comparison-skill"
+path = "mn-skills/vendor_comparison_skill"
+publish_group = "skill"
+version = "1.3.59"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:d9918aceac3b016b82a56c89bc23a239d4dde9a15926b0c846b56d58d77b36ad"
+
+[[packages]]
+name = "mirrorneuron-web-browser-skill"
+path = "mn-skills/web_browser_skill"
+publish_group = "skill"
+version = "1.3.60"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:83fe41a2ddeb4813881ba89e020ea047b5b7d572e5cdb10a1553c90849d3f765"
+
+[[packages]]
+name = "mirrorneuron-opencode-skill"
+path = "mn-skills/opencode_skill"
+publish_group = "skill"
+version = "1.3.69"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:9ee3b91a525ecf44a0645ef03645c1bc7ae8a5a75d6b19f60cc247596753f1a8"
+
+[[packages]]
+name = "mirrorneuron-code-search-skill"
+path = "mn-skills/code_search_skill"
+publish_group = "skill"
+version = "1.4.5"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:f7cf5b1c14714e833a87ce6c5ccc2794a0831d525f0adfc58f1f6d1ff6dd00b8"
+
+[[packages]]
+name = "mirrorneuron-beam-analysis-skill"
+path = "mn-skills/beam_analysis_skill"
+publish_group = "skill"
+version = "1.3.69"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:6a9fd79dc5bb11cfa4e5723f5d73370a6b9d43a28d3cd2f08bddb0459daf83ce"
+
+[[packages]]
+name = "mirrorneuron-static-code-analysis-skill"
+path = "mn-skills/static_code_analysis_skill"
+publish_group = "skill"
+version = "1.4.8"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:ba08abc92f6c4357f747bcbe2dc540857e1f20f20b26efad5838ddc4953645c1"
+
+[[packages]]
+name = "mirrorneuron-web-report-skill"
+path = "mn-skills/web_report_skill"
+publish_group = "skill"
+version = "1.3.70"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:f1905bd38b116b7dd9c86e764aea72b9c40dc695e256fcc25dd100606d29550d"
+
+[[packages]]
+name = "mirrorneuron-computer-use-skill"
+path = "mn-skills/computer_use_skill"
+publish_group = "skill"
+version = "1.4.8"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:01af98c60d190e3a34d7a37cb6c03109cb3f6c3089ce142c1a679f41aa807493"
+
+[[packages]]
+name = "mirrorneuron-folder-files-skill"
+path = "mn-skills/folder_files_skill"
+publish_group = "skills"
+version = "1.4.12"
+installer_groups = []
+binary_default = false
+source_hash = "v2:ec0ad3647cda127dcc0ce7a8e3acf204db8fc70a8a03aab7f318fb00d4aff90a"
+
+[[packages]]
+name = "mirrorneuron-nvidia-transcribe-skill"
+path = "mn-skills/nvidia_transcribe_skill"
+publish_group = "skills"
+version = "1.4.12"
+installer_groups = []
+binary_default = false
+source_hash = "v2:80c4335e3c54b897688c39d391865031cd60dab0868e81553113267a1b690f00"
+
+[[packages]]
+name = "mirrorneuron-nvidia-ocr-skill"
+path = "mn-skills/nvidia_ocr_skill"
+publish_group = "skills"
+version = "1.4.12"
+installer_groups = []
+binary_default = false
+source_hash = "v2:94cae0decabb0bcc8962b8c7ca4864bd2a53e0e7794c65d4c8cfc29cf63eb780"
+
+[[packages]]
+name = "mirrorneuron-verification-checks-skill"
+path = "mn-skills/verification_checks_skill"
+publish_group = "skills"
+version = "1.4.5"
+installer_groups = []
+binary_default = false
+source_hash = "v2:15b6172d6c8080097d31f6da12c4d38beb335a69be73955ff9b8ba0f2e818d31"
+
+[[packages]]
+name = "mirrorneuron-comparison-evidence-skill"
+path = "mn-skills/comparison_evidence_skill"
+publish_group = "skills"
+version = "1.4.3"
+installer_groups = []
+binary_default = false
+
+# mn-sdk ships as one versioned set: this wheel (here) and its native host
+# binaries (GAR generic mn-sdk). A changed release bumps both together: the
+# update script writes python/pyproject.toml and rust/Cargo.toml (+ Cargo.lock).
+source_hash = "v2:b2aeaf73ee2f436e4c66df21e3502a3681430276be4ce5fb65c42a02f334901a"
+
+[[packages]]
+name = "mn-sdk"
+path = "mn-sdk/python"
+source_paths = ["mn-sdk/rust", "Membrane/membrane"]
+publish_group = "sdk"
+version = "0.1.3"
+installer_groups = ["runtime"]
+binary_default = true
+source_hash = "v2:8348efcf5a3ef0887310eb6521ce0a4eac966b99acd1be9f256a77aa2c0b864f"
+
+[[packages]]
+name = "mn-sdk-ext-local-tracing"
+path = "mn-sdk/python/extensions/local_tracing"
+publish_group = "sdk"
+version = "0.1.2"
+installer_groups = []
+binary_default = false
+source_hash = "v2:084f1965cb1cd19681c2609c0892cd10591f4996a7604a78e4943eab80c45153"
