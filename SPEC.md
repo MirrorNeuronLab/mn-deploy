@@ -2,6 +2,19 @@
 
 ## Current contracts
 
+Catalog source selection is independent of installation mode. `install.sh`
+defaults to `github` (`MirrorNeuronLab/mn-blueprints`), and `install_dev.sh`
+defaults to `local`. `--catalog host` is production-only and uses
+`MN_BLUEPRINT_HOST_URL`; bundle authorization comes from the private file named
+by `MN_BLUEPRINT_HOST_TOKEN_FILE`. Installed clients never receive GAR credentials.
+The hosted API serves public catalog projections and authenticated, immutable,
+SHA-256-pinned ZIPs from a separate private GAR generic repository. The hosted
+inventory starts with `vc_assistant` only. Release publishing plans by default,
+requires committed clean source for direct builds (or an explicitly selected
+frozen candidate), and verifies authenticated GAR downloads.
+Historical installer snapshots remain unchanged. This feature needs matching
+SDK/client artifacts and a deployed catalog service before production use.
+
 Core's Compose service records `MN_CORE_OOM_SCORE_ADJ` explicitly. The new SDK's
 Linux boot helper persists the user service's inherited OOM score floor before
 startup. Manual Core restarts retain that OCI setting, allowing rootless Podman

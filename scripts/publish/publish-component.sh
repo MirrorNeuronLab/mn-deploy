@@ -10,6 +10,7 @@ Usage: scripts/publish/publish-component.sh COMPONENT [OPTIONS]
   web-ui-server Native web UI proxy for each platform
   sdk           mn-sdk host binaries and worker CLI (the wheel ships with python)
   motifs        mn-motifs catalog archive
+  blueprints    Private blueprint ZIPs and hosted catalog metadata
   skills-wasm   mn-skills WIT components and their components.json manifest
   core          Core runtime image
   membrane      Membrane runtime image and native archives
@@ -28,7 +29,7 @@ scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 component=${1:-}
 case "$component" in
 "" | -h | --help) usage ;;
-clients | web-ui-server | sdk | motifs | skills-wasm | core | membrane | membrane-podman | web-ui | python | otterdesk)
+clients | web-ui-server | sdk | motifs | blueprints | skills-wasm | core | membrane | membrane-podman | web-ui | python | otterdesk)
   shift
   exec bash "$scripts/publish/$component.sh" "$@"
   ;;

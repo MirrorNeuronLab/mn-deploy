@@ -101,6 +101,7 @@ MN_INSTALL_ROLE="full"
 # The installer release has its own tag. It selects the versioned support
 # snapshot while the component pins above select each published artifact.
 MN_DEFAULT_INSTALL_VERSION="${MN_DEFAULT_INSTALL_VERSION:-v2.0.2}"
+MN_DEFAULT_BLUEPRINT_HOST_URL="${MN_DEFAULT_BLUEPRINT_HOST_URL:-https://mn-blueprint-catalog-405629702817.us-central1.run.app}"
 # Support snapshots can advance independently when repairing component packages.
 MN_DEFAULT_INSTALL_SUPPORT_VERSION="${MN_DEFAULT_INSTALL_SUPPORT_VERSION:-v2.0.2}"
 MN_INSTALL_VERSION="${MN_INSTALL_VERSION:-}"
@@ -318,6 +319,7 @@ Common options:
   --no-start         Prepare selected services without starting them.
   --no-web-ui        Skip the Web UI.
   --version TAG      Client mode: select artifacts. Full mode: installer label.
+  --catalog MODE     Blueprint catalog: github (default), local, or host.
   --reset            Permanently clear existing data; always requires typing YES.
   --start-podman     Start an existing Podman installation and exit.
   --detect-only      Print installation status as JSON without making changes.
@@ -345,6 +347,7 @@ Installation controls:
   --detect-only        Print installation status as JSON; make no changes.
   --reset              Permanently clear existing data; always requires typing YES.
   --help-all           Show the full release installer reference.
+  --catalog MODE       Blueprint catalog: github (default), local, or production host.
   MN_HOME=/path        Override the installation home (runtime default: ~/.mn).
 
 Component options follow. Use --interactive to choose components.
@@ -2997,6 +3000,7 @@ function mn_install_client() {
   if [ ! -f "$INSTALL_DIR/install_metadata.json" ]; then
     printf '{"install_role":"client","install_type":"%s"}\n' "$MN_INSTALL_MODE" >"$INSTALL_DIR/install_metadata.json"
   fi
+  mn_persist_blueprint_catalog "$INSTALL_DIR/blueprint-catalog.env"
   mn_install_client_stage
   mn_print_install_complete
 }
@@ -4002,6 +4006,8 @@ MN_USE_LOCAL_SKILLS=${MN_USE_LOCAL_SKILLS}
 MN_BLUEPRINT_SOURCE=${MN_BLUEPRINT_SOURCE:-github}
 MN_BLUEPRINT_REPO=${MN_BLUEPRINT_REPO:-https://github.com/MirrorNeuronLab/mn-blueprints.git}
 MN_BLUEPRINT_LOCAL=${MN_BLUEPRINT_LOCAL:-}
+MN_BLUEPRINT_HOST_URL=${MN_BLUEPRINT_HOST_URL:-}
+MN_BLUEPRINT_HOST_TOKEN_FILE=${MN_BLUEPRINT_HOST_TOKEN_FILE:-}
 MN_WORKSPACE_ROOT=${MN_WORKSPACE_ROOT:-}
 MN_CONNECT_URL=${MN_CONNECT_URL:-}
 MN_MOTIFS_ROOT=${runtime_motifs_root}
@@ -4170,6 +4176,57 @@ function mn_install_runtime() {
   run_install_binary "$@"
 }
 
+# Catalog selection is independent of component installation/source modes.
+function mn_configure_blueprint_catalog() {
+  local default=local value
+  if [ "$MN_INSTALL_MODE" = binary ]; then default=github; fi
+  export MN_BLUEPRINT_SOURCE="${MN_BLUEPRINT_SOURCE:-$default}"
+  case "$MN_BLUEPRINT_SOURCE" in
+  github | local) ;;
+  host)
+    if [ "$MN_INSTALL_MODE" != binary ]; then
+      print_error "--catalog host is available only in the production release installer."
+      return 1
+    fi
+    export MN_BLUEPRINT_HOST_URL="${MN_BLUEPRINT_HOST_URL:-$MN_DEFAULT_BLUEPRINT_HOST_URL}"
+    if [ "$MN_INSTALL_HELP_REQUESTED" != Y ]; then
+      case "${MN_BLUEPRINT_HOST_URL:-}" in
+      https://*) ;;
+      *) print_error "Set MN_BLUEPRINT_HOST_URL to the HTTPS hosted catalog service URL."; return 1 ;;
+      esac
+    fi
+    ;;
+  *) print_error "--catalog must be github, local, or host."; return 1 ;;
+  esac
+  export MN_BLUEPRINT_REPO="${MN_BLUEPRINT_REPO:-https://github.com/MirrorNeuronLab/mn-blueprints.git}"
+  if [ "$MN_BLUEPRINT_SOURCE" = local ]; then
+    local catalog_home="${MN_HOME:-$HOME/.mn}"
+    if [ "$MN_INSTALL_MODE" = binary ] && [ "$MN_RUNTIME_ONLY" = Y ]; then catalog_home="${MN_HOME:-$HOME/.mn-runtime}"; fi
+    export MN_BLUEPRINT_LOCAL="${MN_BLUEPRINT_LOCAL:-$catalog_home/blueprints}"
+  fi
+  for value in "$MN_BLUEPRINT_SOURCE" "$MN_BLUEPRINT_REPO" "${MN_BLUEPRINT_LOCAL:-}" "${MN_BLUEPRINT_HOST_URL:-}" "${MN_BLUEPRINT_HOST_TOKEN_FILE:-}"; do
+    case "$value" in
+    *$'\n'* | *$'\r'*) print_error "Blueprint catalog settings must fit on one line."; return 1 ;;
+    esac
+  done
+}
+
+function mn_persist_blueprint_catalog() {
+  local file=$1
+  (
+    umask 077
+    cat >"$file.tmp.$$" <<EOF
+MN_ENV=${MN_ENV:-dev}
+MN_BLUEPRINT_SOURCE=${MN_BLUEPRINT_SOURCE}
+MN_BLUEPRINT_REPO=${MN_BLUEPRINT_REPO}
+MN_BLUEPRINT_LOCAL=${MN_BLUEPRINT_LOCAL:-}
+MN_BLUEPRINT_HOST_URL=${MN_BLUEPRINT_HOST_URL:-}
+MN_BLUEPRINT_HOST_TOKEN_FILE=${MN_BLUEPRINT_HOST_TOKEN_FILE:-}
+EOF
+    mv "$file.tmp.$$" "$file"
+  )
+}
+
 function mn_install_main() {
   # Reset may need sudo before dispatching to an install mode.
   NON_INTERACTIVE=""
@@ -4229,6 +4286,17 @@ function mn_install_main() {
     --runtime-only)
       MN_RUNTIME_ONLY="Y"
       ;;
+    --catalog | --blueprint-source)
+      if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        print_error "$1 requires github, local, or host."
+        exit 1
+      fi
+      shift
+      export MN_BLUEPRINT_SOURCE="$1"
+      ;;
+    --catalog=* | --blueprint-source=*)
+      export MN_BLUEPRINT_SOURCE="${1#*=}"
+      ;;
     *)
       MN_INSTALL_ARGS+=("$1")
       ;;
@@ -4240,6 +4308,7 @@ function mn_install_main() {
     printf 'error: --no-runtime and --runtime-only cannot be combined.\n' >&3
     exit 1
   fi
+  mn_configure_blueprint_catalog
   mn_configure_install_mode
   if [ "$MN_NO_RUNTIME" = Y ]; then
     MN_INSTALL_ROLE=client

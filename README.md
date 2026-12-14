@@ -2,6 +2,12 @@
 
 ## Installer interface
 
+Blueprint catalogs are selected separately with `--catalog github|local|host`.
+Production defaults to `github` from `MirrorNeuronLab/mn-blueprints`;
+development defaults to `local`. Production-only `host` uses a separate service
+and private GAR packages, initially publishing only `vc_assistant`.
+See the [hosted catalog release and deployment guide](services/blueprint-catalog/README.md).
+
 The installer opens with a Mirrorneuron ASCII banner and the selected installer
 version in a terminal. It shows the selected mode, home, components, host
 architecture, memory and detected GPU. A full install prepares the Wasm

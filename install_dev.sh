@@ -16,6 +16,7 @@ Usage: ./install_dev.sh [--mode local|github] [options]
 
   --mode local       Build from sibling checkouts (default).
   --mode github      Clone and build from GitHub. Use --version TAG to pin a release.
+  --catalog MODE     Blueprint catalog: local (default) or github.
   --no-runtime       Build only the Wasm CLI, API and client support.
   --build-membrane   Build the local Membrane checkout with its runtime.
   --rebuild          Discard earlier build output and compile everything again.
