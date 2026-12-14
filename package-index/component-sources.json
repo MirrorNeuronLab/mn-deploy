@@ -52,5 +52,13 @@
     "mn-client-support": "80df840d509c1c985f089a7ec3d10bd4357a9a87",
     "mn-cli": "320de7161cc05fe5298cf4b857deb20c1b03d99c",
     "mn-api": "1bac6f3728b1412f09f68524007c57e23e58f86d"
+  },
+  "sdk:v0.1.3": {
+    "tree": "6812857e53ac196bcb0f8a160d9a7ba42620c030"
+  },
+  "clients:v2.0.3": {
+    "mn-client-support": "3481fff23683e64f354f41e97cc688cf4897d732",
+    "mn-cli": "320de7161cc05fe5298cf4b857deb20c1b03d99c",
+    "mn-api": "1bac6f3728b1412f09f68524007c57e23e58f86d"
   }
 }
