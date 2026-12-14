@@ -1,6 +1,7 @@
 """The GAR artifact contract: what each publisher uploads, and how install.sh finds it."""
 
 import hashlib
+import argparse
 import json
 import os
 from pathlib import Path
@@ -193,6 +194,126 @@ def test_motifs_archive_a_pinned_commit(tmp_path):
     assert listing.stdout == "{}\n"
     digest = hashlib.sha256((out / "mn-motifs.tar.gz").read_bytes()).hexdigest()
     assert (out / "mn-motifs.tar.gz.sha256").read_text().split()[0] == digest
+
+
+def generic_args():
+    return argparse.Namespace(
+        project="project",
+        location="us-central1",
+        client_repository="binaries",
+        gcloud="gcloud",
+    )
+
+
+def test_changed_skills_retry_reuses_original_bytes_across_plans(tmp_path, monkeypatch):
+    repo = repository(tmp_path)
+    (repo / "source.py").write_text("original")
+    commit(repo)
+    component = dict(
+        kind="skills-wasm",
+        repo=repo.name,
+        version="v1.0.1",
+        previous="v1.0.0",
+        tree=git(repo, "rev-parse", "HEAD^{tree}"),
+    )
+    first, second = tmp_path / "cache/first", tmp_path / "cache/second"
+    first.mkdir(parents=True)
+    second.mkdir()
+    original_run = updater.run
+    calls = []
+
+    def fake_run(*command, **kwargs):
+        if command[0] == "git":
+            return original_run(*command, **kwargs)
+        calls.append(command)
+        if "--output" in command:
+            assert "--apply" not in command
+            out = Path(command[command.index("--output") + 1])
+            skill_build(out, {"one_skill": COMPONENT})
+            for path in list(out.iterdir()):
+                path.with_name(path.name + ".sha256").write_text(
+                    hashlib.sha256(path.read_bytes()).hexdigest()
+                )
+        else:
+            assert "--apply" in command and "--ref" not in command
+            artifacts = Path(command[command.index("--artifacts") + 1])
+            assert (artifacts / "one_skill.wasm").read_bytes() == COMPONENT
+            if len(calls) == 2:
+                raise RuntimeError("upload interrupted")
+
+    monkeypatch.setattr(updater, "run", fake_run)
+    with pytest.raises(RuntimeError, match="upload interrupted"):
+        updater.publish_component(generic_args(), tmp_path, component, first)
+    updater.publish_component(generic_args(), tmp_path, component, second)
+    assert ["--output" in call for call in calls] == [True, False, False]
+    (first / "skills-wasm-artifacts/one_skill.wasm").write_bytes(b"damaged")
+    with pytest.raises(RuntimeError, match="Cached generic artifacts changed"):
+        updater.publish_component(generic_args(), tmp_path, component, second)
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize("mismatch", [None, "source", "registry", "legacy"])
+def test_changed_release_reuses_only_matching_verified_publication(
+    tmp_path, monkeypatch, mismatch
+):
+    args = generic_args()
+    component = dict(
+        kind="skills-wasm", repo="mn-skills", version="v1.0.1", tree="source"
+    )
+    record = {**component, "registry": updater.generic_registry(args)}
+    if mismatch == "source":
+        record["tree"] = "different"
+    elif mismatch == "registry":
+        record["registry"] = {**record["registry"], "project": "different"}
+    elif mismatch == "legacy":
+        del record["registry"]
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    updater.write_json(first / "skills-wasm-published.json", record)
+    calls = []
+    monkeypatch.setattr(
+        updater, "run", lambda *command, **kwargs: calls.append(command)
+    )
+    assert updater.reuse_published_generic(args, component, second) == (
+        mismatch is None
+    )
+    assert len(calls) == (1 if mismatch is None else 0)
+    if mismatch is None:
+        assert calls[0][1] == SCRIPTS / "lib/verify-generic-release.py"
+
+        def fail(*command, **kwargs):
+            raise RuntimeError("invalid remote checksum")
+
+        monkeypatch.setattr(updater, "run", fail)
+        with pytest.raises(RuntimeError, match="invalid remote checksum"):
+            updater.reuse_published_generic(args, component, second)
+
+
+@pytest.mark.parametrize("suffix", ["ready", "published"])
+def test_changed_generic_sources_advance_past_reserved_versions(tmp_path, suffix):
+    ready = (
+        tmp_path
+        / "mn-deploy/dist/component-updates/previous"
+        / f"skills-wasm-{suffix}.json"
+    )
+    ready.parent.mkdir(parents=True)
+    component = dict(version="v1.0.1", tree="original")
+    updater.write_json(
+        ready, dict(component=component) if suffix == "ready" else component
+    )
+    assert (
+        updater.available_generic_version(
+            tmp_path, "skills-wasm", "v1.0.1", "original", indexer
+        )
+        == "v1.0.1"
+    )
+    assert (
+        updater.available_generic_version(
+            tmp_path, "skills-wasm", "v1.0.1", "changed", indexer
+        )
+        == "v1.0.2"
+    )
 
 
 def test_sdk_wheel_gets_the_next_patch_version_when_changed(tmp_path):

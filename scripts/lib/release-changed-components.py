@@ -227,6 +227,7 @@ def plan(workspace, only, *, include_web_ui_server=True, python_packages=None):
         )
         if changed:
             target = tag if first else "v" + inventory.patch_version(tag[1:])
+            target = available_generic_version(workspace, kind, target, tree, inventory)
             components.append(
                 dict(kind=kind, repo=name, version=target, previous=tag, tree=tree)
             )
@@ -799,8 +800,112 @@ def docker_tags(args, component):
     return tags
 
 
+def available_generic_version(workspace, kind, version, tree, inventory):
+    """Reserve versions built or published before release metadata was finalized."""
+    root = workspace / "mn-deploy/dist/component-updates"
+    reservations = {}
+    for suffix in ("ready", "published"):
+        for path in root.glob(f"*/{kind}-{suffix}.json"):
+            try:
+                record = json.loads(path.read_text())
+                if not isinstance(record, dict):
+                    continue
+                source = record.get("component", record)
+                reservations.setdefault(source["version"], set()).add(source["tree"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+    while reservations.get(version, set()) - {tree}:
+        version = "v" + inventory.patch_version(version[1:])
+    return version
+
+
+def generic_registry(args):
+    return dict(
+        project=args.project, location=args.location, repository=args.client_repository
+    )
+
+
+def generic_inputs(component):
+    return {key: value for key, value in component.items() if key != "previous"}
+
+
+def reuse_published_generic(args, component, directory):
+    for path in sorted(directory.parent.glob(f"*/{component['kind']}-published.json")):
+        record = json.loads(path.read_text())
+        if record.get("registry") != generic_registry(args):
+            continue
+        recorded = {key: value for key, value in record.items() if key != "registry"}
+        if generic_inputs(recorded) != generic_inputs(component):
+            continue
+        # A completion receipt binds source to destination; still verify every
+        # remote payload and checksum before trusting it in another plan.
+        run(
+            sys.executable,
+            LIB / "verify-generic-release.py",
+            component["kind"],
+            component["version"],
+            "--project",
+            args.project,
+            "--location",
+            args.location,
+            "--repository",
+            args.client_repository,
+        )
+        print(
+            f"==> Reusing published {component['kind']} {component['version']}",
+            flush=True,
+        )
+        return True
+    return False
+
+
+def generic_build(args, component, directory, command, env):
+    kind = component["kind"]
+    registry = generic_registry(args)
+    for ready in sorted(directory.parent.glob(f"*/{kind}-ready.json")):
+        record = json.loads(ready.read_text())
+        if record.get("registry") != registry or generic_inputs(
+            record["component"]
+        ) != generic_inputs(component):
+            continue
+        artifacts = ready.parent / f"{kind}-artifacts"
+        files = {
+            p.name: file_hash(p)
+            for p in artifacts.iterdir()
+            if p.is_file() and not p.is_symlink()
+        }
+        if not files or files != record["files"]:
+            raise RuntimeError(
+                f"Cached generic artifacts changed: {artifacts}. Restore the original build before retrying."
+            )
+        print(f"==> Reusing {kind} build {component['version']}", flush=True)
+        return artifacts
+    artifacts = directory / f"{kind}-artifacts"
+    # Promote only complete builds; a failed build cannot become retry input.
+    with tempfile.TemporaryDirectory(prefix=f".{kind}-build-", dir=directory) as temp:
+        output = Path(temp) / "artifacts"
+        run(*command, "--output", output, env=env)
+        verifier = module("verify-generic-release.py")
+        verifier.verify(kind, lambda name: (output / name).read_bytes())
+        if artifacts.exists():
+            shutil.rmtree(artifacts)
+        output.replace(artifacts)
+    write_json(
+        directory / f"{kind}-ready.json",
+        dict(
+            component=component,
+            registry=registry,
+            files={p.name: file_hash(p) for p in artifacts.iterdir()},
+        ),
+    )
+    return artifacts
+
+
 def publish_component(args, workspace, component, directory):
     kind = component["kind"]
+    if kind in VERSIONED_GENERIC or kind == "sdk":
+        if reuse_published_generic(args, component, directory):
+            return
     with tempfile.TemporaryDirectory(prefix=f"mn-{kind}-repair-") as staging:
         if kind == "clients":
             for repo in CLIENT_REPOS:
@@ -867,8 +972,8 @@ def publish_component(args, workspace, component, directory):
                 args.location,
                 "--repository",
                 args.client_repository,
-                "--apply",
             ]
+            upload = command.copy()
             if kind == "sdk":
                 # Build the planned commit with the release version written in.
                 sdk = Path(staging) / "mn-sdk"
@@ -884,7 +989,8 @@ def publish_component(args, workspace, component, directory):
                     "--ref",
                     git(workspace / component["repo"], "rev-parse", "HEAD"),
                 ]
-            run(*command, env=env)
+            artifacts = generic_build(args, component, directory, command, env)
+            run(*upload, "--artifacts", artifacts, "--apply", env=env)
             return
         target = Path(staging) / "source"
         stage_repository(workspace / component["repo"], target)
@@ -1780,9 +1886,16 @@ def update(args, workspace, cache):
     publish_python(args, planned, directory)
     for component in planned["components"]:
         marker = directory / (component["kind"] + "-published.json")
-        if not marker.exists():
+        generic = component["kind"] in VERSIONED_GENERIC or component["kind"] == "sdk"
+        if generic or not marker.exists():
             publish_component(args, workspace, component, directory)
-            write_json(marker, component)
+            write_json(
+                marker,
+                {
+                    **component,
+                    **({"registry": generic_registry(args)} if generic else {}),
+                },
+            )
     ensure_sources(workspace, planned)
     check_release_repo(deploy, *deploy_paths)
     if git(deploy, "diff", "--name-only", deploy_head, "--", *deploy_paths):

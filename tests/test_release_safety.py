@@ -149,7 +149,21 @@ def test_changed_sdk_publisher_stages_pinned_native_dependencies(
                 ]["package"]["version"]
                 == "0.1.2"
             )
-            observed.append(True)
+            if "--output" in command:
+                output = Path(command[command.index("--output") + 1])
+                output.mkdir()
+                assert "--apply" not in command
+                for target in repair.module("verify-generic-release.py").TARGETS:
+                    for name in ("mn-sdk", "mn-runtime", "mn-native-sdk-grpc"):
+                        asset = output / f"{name}-{target}"
+                        asset.write_bytes(b"original native build")
+                        asset.with_name(asset.name + ".sha256").write_text(
+                            hashlib.sha256(asset.read_bytes()).hexdigest()
+                        )
+                observed.append("build")
+            else:
+                assert "--artifacts" in command and "--apply" in command
+                observed.append("upload")
             return
         return original(*command, **kwargs)
 
@@ -164,7 +178,7 @@ def test_changed_sdk_publisher_stages_pinned_native_dependencies(
         component,
         tmp_path,
     )
-    assert observed == [True]
+    assert observed == ["build", "upload"]
 
 
 def release_functions(path):

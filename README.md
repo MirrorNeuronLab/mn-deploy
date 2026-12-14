@@ -492,6 +492,11 @@ only when its bytes match GAR's hashes. Changed source advances past versions
 used by earlier cached builds, with dependency constraints checked again. Keep
 these caches until publication finishes; a checksum conflict without a matching
 original build still fails verification.
+Generic SDK, motif and skill builds also retain their original bytes and hashes
+before uploading, and reuse matching builds across release plans. Completed
+generic uploads record their registry destination and source inputs; retries
+verify every published payload and checksum before reusing them. Changed motif
+and skill sources advance past versions reserved by earlier builds or uploads.
 Uploads are verified against GAR file hashes. Web UI and Docker publishers
 verify integrity/digests.
 Requires the same publishing tools as `scripts/release.sh all`; set `MN_PUBLISH_PYTHON`

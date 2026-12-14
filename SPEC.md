@@ -292,6 +292,11 @@ the pre-preparation gate to validate changed sources; resumes verify the frozen
 inventory. Component branches and tags are pushed only after GAR verification.
 Generic release reuse requires every payload and checksum, not version existence.
 Original generic build bytes are retained across interrupted uploads.
+Changed releases retain generic SDK, motif and skill builds across plan changes,
+checking source inputs, registry destination and cached hashes before reuse.
+Completed generic upload receipts can be reused across plans only with matching
+source and destination and full remote payload/checksum verification. Motif and
+skill version planning reserves versions used by earlier builds and uploads.
 
 The SDK inventory's `source_paths` includes its Rust workspace and the sibling
 Membrane native workspace. Those source revisions are verified and staged together.
