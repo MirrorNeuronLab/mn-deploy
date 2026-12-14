@@ -46,6 +46,8 @@ def digest(path):
 def copy_package(source, dest):
     total = count = 0
     manifest = json.loads((source / "manifest.json").read_text())
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("extensions", {}), dict):
+        raise ValueError("Blueprint manifest and extensions must be JSON objects")
     documents = set(ROOT_FILES)
     for role in (
         "workflow",
@@ -59,6 +61,8 @@ def copy_package(source, dest):
         if isinstance(manifest.get(role), str):
             documents.add(manifest[role])
     for extension in manifest.get("extensions", {}).values():
+        if not isinstance(extension, dict):
+            raise ValueError("Blueprint extension declarations must be JSON objects")
         if isinstance(extension.get("file"), str):
             documents.add(extension["file"])
     for path in sorted(source.rglob("*")):

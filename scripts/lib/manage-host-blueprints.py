@@ -191,21 +191,20 @@ def swap(root, candidate):
 
 
 def edit(args):
+    if args.command == "add":
+        folder = args.folder.expanduser().resolve()
+        manifest = json.loads((folder / "manifest.json").read_text())
+        name = manifest.get("id") if isinstance(manifest, dict) else None
+        if args.work_dir.resolve().is_relative_to(folder):
+            raise ValueError("The local blueprint folder cannot contain the release workspace")
+    else:
+        name = args.blueprint_id
+    if not isinstance(name, str) or not publisher.IDENTIFIER.fullmatch(name):
+        raise ValueError("Invalid blueprint identity")
     with lock(args) as root:
         current = initialize(args, root)
         state(args, current)
         names = json.loads((current / "source/index.json").read_text())
-        if args.command == "add":
-            folder = args.folder.expanduser().resolve()
-            if root.is_relative_to(folder):
-                raise ValueError(
-                    "The local blueprint folder cannot contain the release workspace"
-                )
-            name = json.loads((folder / "manifest.json").read_text())["id"]
-        else:
-            name = args.blueprint_id
-        if not publisher.IDENTIFIER.fullmatch(name):
-            raise ValueError("Invalid blueprint identity")
         if args.command == "add" and name in names and not args.replace:
             raise ValueError(
                 "Blueprint already exists; use add --replace to stage a new snapshot"
