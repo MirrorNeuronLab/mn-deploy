@@ -160,6 +160,7 @@ def test_service_serves_metadata_and_authenticates_every_bundle(tmp_path):
     store = service.Store.__new__(service.Store)
     store.release = "v5.1.1"
     store.download_token = "secret" * 8
+    store.temporary_download_token = service.TEMPORARY_DOWNLOAD_TOKEN
     store._catalog = None
     store.read = lambda name, limit: (tmp_path / "release" / name).read_bytes()
     status, body = request(store, "/v1/catalog")
@@ -167,6 +168,7 @@ def test_service_serves_metadata_and_authenticates_every_bundle(tmp_path):
     path = "/v1/releases/v5.1.1/bundles/vc_assistant.zip"
     assert request(store, path)[0] == 401
     assert request(store, path, "wrong")[0] == 401
+    assert request(store, path, store.temporary_download_token)[0] == 200
     assert request(store, path, store.download_token) == (
         200,
         (tmp_path / "release/vc_assistant.zip").read_bytes(),
@@ -250,3 +252,50 @@ def test_host_uses_the_deployed_service_by_default(tmp_path):
         and result.stdout
         == "https://mn-blueprint-catalog-405629702817.us-central1.run.app"
     )
+
+
+def test_fresh_host_installs_prepare_the_temporary_token_without_printing_it(tmp_path):
+    shell = """source "$1"
+MN_BLUEPRINT_SOURCE=host
+unset MN_BLUEPRINT_HOST_TOKEN_FILE
+mn_configure_blueprint_catalog
+mn_prepare_blueprint_host_token "$2"
+mn_persist_blueprint_catalog "$2/blueprint-catalog.env"
+"""
+    result = subprocess.run(
+        ["bash", "-c", shell, "test", DEPLOY / "install.sh", tmp_path],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    token = tmp_path / "blueprint-host.token"
+    assert token.read_text().strip() == service.TEMPORARY_DOWNLOAD_TOKEN
+    assert token.stat().st_mode & 0o777 == 0o600
+    assert service.TEMPORARY_DOWNLOAD_TOKEN not in result.stdout + result.stderr
+    assert (
+        f"MN_BLUEPRINT_HOST_TOKEN_FILE={token}"
+        in (tmp_path / "blueprint-catalog.env").read_text()
+    )
+
+
+def test_explicit_host_credentials_and_github_installs_do_not_create_default_tokens(
+    tmp_path,
+):
+    for mode, explicit in [("github", ""), ("host", "/private/custom.token")]:
+        shell = 'source "$1"; MN_BLUEPRINT_SOURCE="$3"; MN_BLUEPRINT_HOST_TOKEN_FILE="$4"; mn_prepare_blueprint_host_token "$2"; test "$MN_BLUEPRINT_HOST_TOKEN_FILE" = "$4"'
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                shell,
+                "test",
+                DEPLOY / "install.sh",
+                tmp_path,
+                mode,
+                explicit,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0
+    assert not list(tmp_path.iterdir())

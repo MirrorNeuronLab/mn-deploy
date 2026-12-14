@@ -27,6 +27,9 @@ publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
 DEFAULT_URL = "https://mn-blueprint-catalog-405629702817.us-central1.run.app"
 MAX_BUNDLE = 256 << 20
+TEMPORARY_DOWNLOAD_TOKEN = json.loads(
+    (publisher.DEPLOY / "services/blueprint-catalog/access.json").read_text()
+)["temporary_download_token"]
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -137,7 +140,13 @@ def initialize(args, root):
     if current.is_dir():
         return current
     doc = catalog(args)
-    token = args.token_file.read_text().strip() if doc["items"] else None
+    token = None
+    if doc["items"]:
+        token = (
+            args.token_file.read_text().strip()
+            if args.token_file
+            else TEMPORARY_DOWNLOAD_TOKEN
+        )
     with tempfile.TemporaryDirectory(dir=root, prefix=".init-") as temp:
         stage = Path(temp)
         source = stage / "source"
@@ -334,12 +343,7 @@ def main():
     common.add_argument(
         "--token-file",
         type=Path,
-        default=Path(
-            os.environ.get(
-                "MN_BLUEPRINT_HOST_TOKEN_FILE",
-                Path.home() / ".config/mirrorneuron/blueprint-catalog-v5.1.1.token",
-            )
-        ),
+        default=os.environ.get("MN_BLUEPRINT_HOST_TOKEN_FILE") or None,
     )
     common.add_argument("--sdk-bin", default=os.environ.get("MN_SDK_BIN", "mn-sdk"))
     common.add_argument(

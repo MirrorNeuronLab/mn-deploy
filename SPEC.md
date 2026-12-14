@@ -7,6 +7,11 @@ defaults to `github` (`MirrorNeuronLab/mn-blueprints`), and `install_dev.sh`
 defaults to `local`. `--catalog host` is production-only and uses
 `MN_BLUEPRINT_HOST_URL`; bundle authorization comes from the private file named
 by `MN_BLUEPRINT_HOST_TOKEN_FILE`. Installed clients never receive GAR credentials.
+Until individual onboarding is available, host installs automatically write the
+fixed shared temporary token to `$MN_HOME/blueprint-host.token` with mode `600`.
+Explicit token files override this default, and the server continues accepting
+the existing administrator-managed credential. The standalone catalog manager
+uses the same temporary credential when no token file is supplied.
 The hosted API serves public catalog projections and authenticated, immutable,
 SHA-256-pinned ZIPs from a separate private GAR generic repository. The hosted
 inventory starts with `vc_assistant` only. Release publishing plans by default,

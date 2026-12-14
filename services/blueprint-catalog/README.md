@@ -36,9 +36,9 @@ workspace cannot overwrite a release published by another administrator;
 start with another work directory to base edits on that release.
 
 Edits/builds require the matching `mn-sdk` executable (`--sdk-bin PATH` or
-`MN_SDK_BIN`). Initial staging needs the download token file (`--token-file
-PATH` or `MN_BLUEPRINT_HOST_TOKEN_FILE`). On this release machine its default
-is `~/.config/mirrorneuron/blueprint-catalog-v5.1.1.token`. Publishing requires
+`MN_SDK_BIN`). Initial staging automatically uses the fixed temporary download
+token. An explicit `--token-file PATH` or `MN_BLUEPRINT_HOST_TOKEN_FILE` overrides
+that default. Publishing requires
 authenticated gcloud with private GAR upload and Cloud Run update authority.
 Use `--url`, `--project`, `--location`, `--repository`, and `--service` for another
 deployment. Options follow the command. Publishing uploads verified immutable
@@ -59,7 +59,9 @@ The opt-in production `host` mode calls this separate HTTPS service. Its
 `GET /v1/catalog` exposes the SDK's catalog projection, release version and
 bundle digests. It never supplies a GAR credential or a raw source role.
 `GET /v1/releases/vX.Y.Z/bundles/BLUEPRINT_ID.zip` requires a bearer download
-token. The service reads the configured immutable release from private GAR
+token. Fresh installs currently use shared temporary access from `access.json`;
+this token is distributed with the installer and is not per-user authorization.
+The existing administrator-managed token remains accepted. The service reads the configured immutable release from private GAR
 using its Cloud Run service account. Clients verify each ZIP's pinned SHA-256,
 size, archive paths and blueprint identity before caching it. A failed refresh
 does not replace a previously verified cache. No GitHub source checkout is used.
@@ -120,14 +122,17 @@ anything locally.
 
 ## Select the catalog
 
-Save the download token in a private file (`chmod 600`), then use:
+Fresh production installs need no token download or Google Cloud account:
 
 ```sh
-MN_BLUEPRINT_HOST_TOKEN_FILE=/absolute/path/catalog-download.token \
-  ./install.sh --catalog host
+./install.sh --catalog host
 ```
 
-The installer persists the URL and token **file path**, never the token itself.
+The installer writes the fixed temporary token to `$MN_HOME/blueprint-host.token`
+with mode `600` and persists its file path. Set `MN_BLUEPRINT_HOST_TOKEN_FILE`
+to supply another credential; explicit token files are preserved. GitHub and
+local modes do not create this token file. `MN_CATALOG_TEMP_DOWNLOAD_TOKEN=""`
+disables shared temporary access on the server when individual onboarding is ready.
 The default service is `https://mn-blueprint-catalog-405629702817.us-central1.run.app`.
 Set `MN_BLUEPRINT_HOST_URL` to use another deployment.
 Catalog browsing does not need the download token; add/show/validate/run need

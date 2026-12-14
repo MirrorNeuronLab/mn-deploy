@@ -9,6 +9,7 @@ import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+from pathlib import Path
 import re
 import threading
 import time
@@ -20,6 +21,9 @@ MAX_CATALOG = 4 << 20
 MAX_BUNDLE = 256 << 20
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 RELEASE = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+TEMPORARY_DOWNLOAD_TOKEN = json.loads(
+    Path(__file__).with_name("access.json").read_text()
+)["temporary_download_token"]
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -36,6 +40,9 @@ class Store:
         )
         self.release = os.environ["MN_CATALOG_RELEASE"]
         self.download_token = os.environ["MN_CATALOG_DOWNLOAD_TOKEN"].strip()
+        self.temporary_download_token = os.environ.get(
+            "MN_CATALOG_TEMP_DOWNLOAD_TOKEN", TEMPORARY_DOWNLOAD_TOKEN
+        ).strip()
         if not RELEASE.fullmatch(self.release) or len(self.download_token) < 32:
             raise ValueError(
                 "A release version and a download secret of at least 32 characters are required"
@@ -138,7 +145,13 @@ def handler(store):
                 prefix = f"/v1/releases/{store.release}/bundles/"
                 if self.path.startswith(prefix):
                     auth = self.headers.get("Authorization", "")
-                    if not hmac.compare_digest(auth, f"Bearer {store.download_token}"):
+                    if not any(
+                        token and hmac.compare_digest(auth, f"Bearer {token}")
+                        for token in (
+                            store.download_token,
+                            store.temporary_download_token,
+                        )
+                    ):
                         return self.send(
                             401, b'{"error":"download_authorization_required"}'
                         )

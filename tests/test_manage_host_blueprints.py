@@ -96,6 +96,24 @@ def test_remove_last_blueprint_builds_an_empty_catalog_and_preserves_old_release
     assert live["release"] == "v5.1.1" and live["items"]
 
 
+def test_fresh_administration_uses_the_fixed_token_without_a_local_credential(
+    staged, monkeypatch
+):
+    args, _ = staged
+    args.token_file = None
+    original = manager.fetch
+    tokens = []
+
+    def fetch(url, limit, token=None):
+        tokens.append(token)
+        return original(url, limit, token)
+
+    monkeypatch.setattr(manager, "fetch", fetch)
+    args.command, args.blueprint_id = "remove", "vc_assistant"
+    manager.edit(args)
+    assert tokens == [manager.TEMPORARY_DOWNLOAD_TOKEN]
+
+
 def test_publish_refuses_a_stale_workspace_or_reused_version(staged):
     args, live = staged
     args.command, args.blueprint_id = "remove", "vc_assistant"

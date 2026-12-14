@@ -102,6 +102,8 @@ MN_INSTALL_ROLE="full"
 # snapshot while the component pins above select each published artifact.
 MN_DEFAULT_INSTALL_VERSION="${MN_DEFAULT_INSTALL_VERSION:-v2.0.2}"
 MN_DEFAULT_BLUEPRINT_HOST_URL="${MN_DEFAULT_BLUEPRINT_HOST_URL:-https://mn-blueprint-catalog-405629702817.us-central1.run.app}"
+# Temporary shared access for fresh production installs; not a per-user secret.
+MN_DEFAULT_BLUEPRINT_HOST_TOKEN="mn-blueprint-host-temporary-v1-20261214"
 # Support snapshots can advance independently when repairing component packages.
 MN_DEFAULT_INSTALL_SUPPORT_VERSION="${MN_DEFAULT_INSTALL_SUPPORT_VERSION:-v2.0.3}"
 MN_INSTALL_VERSION="${MN_INSTALL_VERSION:-}"
@@ -3928,6 +3930,7 @@ PY_METADATA
     fi
 
     mkdir -p "$INSTALL_DIR"
+    mn_prepare_blueprint_host_token "$INSTALL_DIR"
     ensure_runtime_host_directory "$MN_HOST_HOME_DIR" "MirrorNeuron home mount" "MN_HOST_HOME_DIR"
     ensure_runtime_host_directory "$runtime_skills_root" "MirrorNeuron runtime modules root" "MN_SKILLS_ROOT"
     ensure_runtime_host_directory "$MN_HOST_ARTIFACTS_DIR" "run artifacts host mount" "MN_HOST_ARTIFACTS_DIR"
@@ -4220,8 +4223,31 @@ function mn_configure_blueprint_catalog() {
   done
 }
 
+function mn_prepare_blueprint_host_token() {
+  [ "${MN_BLUEPRINT_SOURCE:-}" = host ] || return 0
+  [ -z "${MN_BLUEPRINT_HOST_TOKEN_FILE:-}" ] || return 0
+  local directory=$1 file staged
+  file="$directory/blueprint-host.token"
+  mkdir -p "$directory"
+  if [ -L "$file" ] || { [ -e "$file" ] && [ ! -f "$file" ]; }; then
+    print_error "Expected the hosted catalog token path to be a regular file: $file"
+    return 1
+  fi
+  staged="$(
+    umask 077
+    mktemp "$file.XXXXXXXX"
+  )" || return 1
+  if ! printf '%s\n' "$MN_DEFAULT_BLUEPRINT_HOST_TOKEN" >"$staged" || ! chmod 600 "$staged" || ! mv "$staged" "$file"; then
+    rm -f "$staged"
+    print_error "Could not prepare the hosted catalog token file."
+    return 1
+  fi
+  export MN_BLUEPRINT_HOST_TOKEN_FILE="$file"
+}
+
 function mn_persist_blueprint_catalog() {
   local file=$1
+  mn_prepare_blueprint_host_token "$(dirname "$file")"
   (
     umask 077
     cat >"$file.tmp.$$" <<EOF
