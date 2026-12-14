@@ -165,12 +165,20 @@ def test_administrator_never_extracts_escaping_or_symlink_paths(tmp_path):
 
 
 @pytest.mark.parametrize("document", [[], {"id": 42}, {"id": "../escape"}])
-def test_invalid_local_folders_fail_before_accessing_the_service(tmp_path, monkeypatch, document):
+def test_invalid_local_folders_fail_before_accessing_the_service(
+    tmp_path, monkeypatch, document
+):
     folder = tmp_path / "source"
     folder.mkdir()
     (folder / "manifest.json").write_text(json.dumps(document))
-    args = SimpleNamespace(command="add", folder=folder, work_dir=tmp_path / "workspace")
-    monkeypatch.setattr(manager, "catalog", lambda _: pytest.fail("Invalid local input must not request the service"))
+    args = SimpleNamespace(
+        command="add", folder=folder, work_dir=tmp_path / "workspace"
+    )
+    monkeypatch.setattr(
+        manager,
+        "catalog",
+        lambda _: pytest.fail("Invalid local input must not request the service"),
+    )
     with pytest.raises(ValueError, match="Invalid blueprint identity"):
         manager.edit(args)
     assert not args.work_dir.exists()

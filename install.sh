@@ -4192,11 +4192,17 @@ function mn_configure_blueprint_catalog() {
     if [ "$MN_INSTALL_HELP_REQUESTED" != Y ]; then
       case "${MN_BLUEPRINT_HOST_URL:-}" in
       https://*) ;;
-      *) print_error "Set MN_BLUEPRINT_HOST_URL to the HTTPS hosted catalog service URL."; return 1 ;;
+      *)
+        print_error "Set MN_BLUEPRINT_HOST_URL to the HTTPS hosted catalog service URL."
+        return 1
+        ;;
       esac
     fi
     ;;
-  *) print_error "--catalog must be github, local, or host."; return 1 ;;
+  *)
+    print_error "--catalog must be github, local, or host."
+    return 1
+    ;;
   esac
   export MN_BLUEPRINT_REPO="${MN_BLUEPRINT_REPO:-https://github.com/MirrorNeuronLab/mn-blueprints.git}"
   if [ "$MN_BLUEPRINT_SOURCE" = local ]; then
@@ -4206,7 +4212,10 @@ function mn_configure_blueprint_catalog() {
   fi
   for value in "$MN_BLUEPRINT_SOURCE" "$MN_BLUEPRINT_REPO" "${MN_BLUEPRINT_LOCAL:-}" "${MN_BLUEPRINT_HOST_URL:-}" "${MN_BLUEPRINT_HOST_TOKEN_FILE:-}"; do
     case "$value" in
-    *$'\n'* | *$'\r'*) print_error "Blueprint catalog settings must fit on one line."; return 1 ;;
+    *$'\n'* | *$'\r'*)
+      print_error "Blueprint catalog settings must fit on one line."
+      return 1
+      ;;
     esac
   done
 }

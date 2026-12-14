@@ -196,7 +196,9 @@ def edit(args):
         manifest = json.loads((folder / "manifest.json").read_text())
         name = manifest.get("id") if isinstance(manifest, dict) else None
         if args.work_dir.resolve().is_relative_to(folder):
-            raise ValueError("The local blueprint folder cannot contain the release workspace")
+            raise ValueError(
+                "The local blueprint folder cannot contain the release workspace"
+            )
     else:
         name = args.blueprint_id
     if not isinstance(name, str) or not publisher.IDENTIFIER.fullmatch(name):

@@ -6,7 +6,7 @@ project=${MN_GAR_PROJECT:-mirrorneuron-public-packages}
 region=${MN_GAR_LOCATION:-us-central1}
 repository=mirrorneuron-blueprints-private
 service=mn-blueprint-catalog
-version= account= builder= secret=
+version="" account="" builder="" secret=""
 apply=false
 usage() {
   echo "Usage: scripts/dev/deploy-blueprint-catalog.sh --version vX.Y.Z --service-account EMAIL --build-service-account EMAIL --download-secret SECRET:VERSION [--project P] [--region R] [--repository R] [--service NAME] [--apply]"
@@ -15,7 +15,10 @@ usage() {
 while [ "$#" -gt 0 ]; do
   case "$1" in
   --version | --service-account | --build-service-account | --download-secret | --project | --region | --repository | --service)
-    [ "$#" -ge 2 ] && [ -n "$2" ] || { usage >&2; exit 2; }
+    [ "$#" -ge 2 ] && [ -n "$2" ] || {
+      usage >&2
+      exit 2
+    }
     case "$1" in
     --version) version=$2 ;;
     --service-account) account=$2 ;;
@@ -26,13 +29,26 @@ while [ "$#" -gt 0 ]; do
     --repository) repository=$2 ;;
     --service) service=$2 ;;
     esac
-    shift 2 ;;
-  --apply) apply=true; shift ;;
-  -h | --help) usage; exit 0 ;;
-  *) usage >&2; exit 2 ;;
+    shift 2
+    ;;
+  --apply)
+    apply=true
+    shift
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
   esac
 done
-[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && -n "$account" && -n "$builder" && "$secret" =~ ^[A-Za-z0-9_-]+:[0-9]+$ ]] || { usage >&2; exit 2; }
+[[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && -n "$account" && -n "$builder" && "$secret" =~ ^[A-Za-z0-9_-]+:[0-9]+$ ]] || {
+  usage >&2
+  exit 2
+}
 command=("${MN_GCLOUD_BIN:-gcloud}" run deploy "$service" --project "$project" --region "$region"
   --source "$deploy/services/blueprint-catalog" --service-account "$account"
   --build-service-account "projects/$project/serviceAccounts/$builder"
@@ -42,5 +58,7 @@ command=("${MN_GCLOUD_BIN:-gcloud}" run deploy "$service" --project "$project" -
 if [ "$apply" = true ]; then
   "${command[@]}"
 else
-  printf 'Plan:'; printf ' %q' "${command[@]}"; printf '\n'
+  printf 'Plan:'
+  printf ' %q' "${command[@]}"
+  printf '\n'
 fi
