@@ -1,5 +1,54 @@
 # Hosted blueprint catalog
 
+## Standalone administration script
+
+Use `scripts/release/blueprints-host.sh` directly; it is separate from `mn`.
+
+```sh
+# List the live hosted inventory (no token or Google credentials needed).
+./scripts/release/blueprints-host.sh list
+
+# Start from the live release and stage a frozen local folder.
+./scripts/release/blueprints-host.sh add /absolute/path/to/my_blueprint
+./scripts/release/blueprints-host.sh add /absolute/path/to/my_blueprint --replace
+
+# Review or remove entries from the next release.
+./scripts/release/blueprints-host.sh list --staged
+./scripts/release/blueprints-host.sh remove my_blueprint
+
+# Build and review an immutable release; then publish and activate it.
+./scripts/release/blueprints-host.sh publish --version v5.1.2
+./scripts/release/blueprints-host.sh publish --version v5.1.2 --apply
+```
+
+`add` accepts an ordinary blueprint folder with `manifest.json`; no Git
+repository is required. It copies a snapshot immediately, so later edits to
+that folder do not change the staged package. Use `--replace` to take another
+snapshot. `add` and `remove` leave the live catalog unchanged until `publish
+--apply`. Removing the last entry publishes an empty catalog. Existing GAR
+versions are retained.
+
+The script downloads and verifies the current live packages before the first
+edit, so unpublished additions do not accidentally remove existing blueprints.
+It keeps its private staging workspace under `dist/host-blueprints`, outside
+Git. `--work-dir PATH` selects another empty/managed workspace. A stale
+workspace cannot overwrite a release published by another administrator;
+start with another work directory to base edits on that release.
+
+Edits/builds require the matching `mn-sdk` executable (`--sdk-bin PATH` or
+`MN_SDK_BIN`). Initial staging needs the download token file (`--token-file
+PATH` or `MN_BLUEPRINT_HOST_TOKEN_FILE`). On this release machine its default
+is `~/.config/mirrorneuron/blueprint-catalog-v5.1.1.token`. Publishing requires
+authenticated gcloud with private GAR upload and Cloud Run update authority.
+Use `--url`, `--project`, `--location`, `--repository`, and `--service` for another
+deployment. Options follow the command. Publishing uploads verified immutable
+packages and updates only the service's release setting; it does not rebuild
+the gateway or publish SDK/client components.
+
+The checked-in `package-index/blueprints.json` is the initial source-build
+inventory. The standalone script manages later hosted releases from its staged
+inventory and does not edit that bootstrap file.
+
 Production `install.sh` defaults to `--catalog github`, using
 `MirrorNeuronLab/mn-blueprints` (the HTTPS equivalent of
 `git@github.com:MirrorNeuronLab/mn-blueprints.git`). `install_dev.sh` defaults

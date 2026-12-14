@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-
+set +vx
 set -e
 
 # Keep uninstaller output visible even when prompts are piped.
 exec 3>&1
 
-if [ -t 3 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
+if [ -t 3 ] && [ -z "${NO_COLOR+x}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
   ESC="$(printf '\033')"
   BOLD="${ESC}[1m"
   RED="${ESC}[31m"
@@ -28,7 +28,10 @@ function print_header() {
   printf '\n%s%s%s\n' "${RED}${BOLD}" "MirrorNeuron Uninstaller" "$RESET" >&3
 }
 
-function print_step() { printf '%s==>%s %s\n' "${CYAN}${BOLD}" "$RESET" "$1" >&3; }
+function print_step() {
+  MN_UNINSTALL_STEP="$1"
+  printf '%s==>%s %s\n' "${CYAN}${BOLD}" "$RESET" "$1" >&3
+}
 function print_success() { printf '%s✓%s %s\n' "${GREEN}${BOLD}" "$RESET" "$1" >&3; }
 function print_warning() { printf '%swarning:%s %s\n' "${YELLOW}${BOLD}" "$RESET" "$1" >&3; }
 function print_error() { printf '%serror:%s %s\n' "${RED}${BOLD}" "$RESET" "$1" >&3; }
@@ -36,6 +39,41 @@ function print_error() { printf '%serror:%s %s\n' "${RED}${BOLD}" "$RESET" "$1" 
 ASSUME_YES="N"
 CLIENT_ONLY="N"
 RUNTIME_ONLY="N"
+MN_UNINSTALL_VERBOSE="N"
+MN_UNINSTALL_LOG=""
+MN_UNINSTALL_STEP="Checking installation"
+
+# All user-facing messages use fd 3. Keep tool output private by default,
+# including scripts printed by child commands, and retain diagnostics on failure.
+function finish_uninstall() {
+  local status="$1"
+  trap - EXIT
+  if [ "$status" -ne 0 ]; then
+    print_error "Uninstallation failed during: $MN_UNINSTALL_STEP."
+    if [ -n "$MN_UNINSTALL_LOG" ]; then
+      printf 'Next: review diagnostics at %s, resolve the error, then retry.\n' "$MN_UNINSTALL_LOG" >&3
+    else
+      printf 'Next: resolve the error above, then retry.\n' >&3
+    fi
+  elif [ -n "$MN_UNINSTALL_LOG" ]; then
+    rm -f -- "$MN_UNINSTALL_LOG" || true
+  fi
+  exit "$status"
+}
+
+function start_uninstall_output() {
+  if [ "$MN_UNINSTALL_VERBOSE" != "Y" ]; then
+    if ! MN_UNINSTALL_LOG="$(
+      umask 077
+      mktemp "${TMPDIR:-/tmp}/mn-uninstall.XXXXXXXX"
+    )"; then
+      print_error "Could not create a diagnostic log. Check TMPDIR and retry."
+      exit 1
+    fi
+    exec >"$MN_UNINSTALL_LOG" 2>&1
+  fi
+  trap 'finish_uninstall "$?"' EXIT
+}
 
 function usage() {
   cat >&3 <<EOF
@@ -45,6 +83,7 @@ Options:
   --yes, -y   Run non-interactively and answer yes to prompts.
   --runtime-only Remove the runtime install (default ~/.mn-runtime).
   --no-runtime Remove the client install (default ~/.mn), without runtime cleanup.
+  -v, --verbose Show diagnostic command output.
   MN_HOME=/path Override the runtime state directory. Defaults to ${HOME}/.mn.
   -h, --help  Show this help.
 EOF
@@ -55,6 +94,7 @@ for arg in "$@"; do
   --yes | -y) ASSUME_YES="Y" ;;
   --no-runtime) CLIENT_ONLY="Y" ;;
   --runtime-only) RUNTIME_ONLY="Y" ;;
+  -v | --verbose) MN_UNINSTALL_VERBOSE="Y" ;;
   -h | --help)
     usage
     exit 0
@@ -119,6 +159,8 @@ if [ "$CONFIRM" != "Y" ]; then
   exit 0
 fi
 
+start_uninstall_output
+
 INSTALL_DIR="${MN_HOME:-${HOME}/.mn}"
 if [ "$CLIENT_ONLY" = "Y" ]; then
   INSTALL_DIR="${MN_HOME:-${HOME}/.mn}"
@@ -162,6 +204,7 @@ PODMAN_CLEANUP_MACHINE=""
 
 if [ "$(uname -s)" = Linux ] && [ -x "$VENV_DIR/bin/python" ] &&
   "$VENV_DIR/bin/python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
+  print_step "Removing runtime boot service"
   "$VENV_DIR/bin/python" -m mn_sdk.host.boot_service --remove "$INSTALL_DIR"
 fi
 
@@ -336,7 +379,7 @@ function mn_boot_podman_machine() {
   printf '==> Starting Podman machine %s (up to 120s)\n' "$machine" >&3
   # Detach stdin so Podman cannot prompt to change the default connection.
   if output="$(mn_podman_with_timeout 120 machine start "$machine" 2>&1)"; then
-    if [ "${MN_INSTALL_VERBOSE:-N}" = Y ]; then printf '%s\n' "$output" >&3; fi
+    if [ "$MN_UNINSTALL_VERBOSE" = Y ]; then printf '%s\n' "$output"; fi
     return 0
   else
     status=$?
@@ -461,12 +504,14 @@ function mn_stop_empty_podman_machine() {
 function remove_docker_runtime_project() {
   local cleanup_failed="N"
 
+  print_step "Checking Podman runtime"
   mn_ensure_podman_for_uninstall || return 1
   if [ "$(uname -s)" = Darwin ] && [ -z "${CONTAINER_HOST:-}" ]; then
     PODMAN_CLEANUP_MACHINE="$(mn_podman_connection_machine 2>/dev/null)" || PODMAN_CLEANUP_MACHINE=""
   fi
 
   # Model servers share the runtime network, but have independent lifecycles.
+  print_step "Removing model containers and volumes"
   local model_filter="label=io.mirrorneuron.model.home=$INSTALL_DIR" model_resources resource
   model_resources="$(podman ps -aq --filter "$model_filter")" || return 1
   while IFS= read -r resource; do

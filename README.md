@@ -146,6 +146,11 @@ Job data; upgrading Python does not require `--reset`.
 
 ## Runtime uninstall cleanup (unreleased)
 
+Run `./uninstall.sh` to remove the installation with confirmation. Default output
+shows progress steps and results. Tool diagnostics are captured in a private
+temporary log, removed on success and retained with its path on failure.
+Use `./uninstall.sh --verbose` to show command output while troubleshooting.
+
 Uninstall now removes the SDK worker Compose project (`mirror-neuron-workers`,
 or `MN_DOCKER_WORKER_COMPOSE_PROJECT` from the installed Compose environment)
 as well as the main runtime project. Containers from both projects are removed

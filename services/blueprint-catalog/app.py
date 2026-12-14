@@ -31,11 +31,15 @@ class Store:
     def __init__(self):
         self.project = os.environ["MN_CATALOG_GAR_PROJECT"]
         self.location = os.environ.get("MN_CATALOG_GAR_LOCATION", "us-central1")
-        self.repository = os.environ.get("MN_CATALOG_GAR_REPOSITORY", "mirrorneuron-blueprints-private")
+        self.repository = os.environ.get(
+            "MN_CATALOG_GAR_REPOSITORY", "mirrorneuron-blueprints-private"
+        )
         self.release = os.environ["MN_CATALOG_RELEASE"]
         self.download_token = os.environ["MN_CATALOG_DOWNLOAD_TOKEN"].strip()
         if not RELEASE.fullmatch(self.release) or len(self.download_token) < 32:
-            raise ValueError("A release version and a download secret of at least 32 characters are required")
+            raise ValueError(
+                "A release version and a download secret of at least 32 characters are required"
+            )
         for value in (self.project, self.location, self.repository):
             if not re.fullmatch(r"[A-Za-z0-9_-]+", value):
                 raise ValueError("Invalid GAR location")
@@ -47,17 +51,24 @@ class Store:
     def credential(self):
         with self._lock:
             if self._credential is None or self._credential[1] <= time.monotonic():
-                request = Request("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
-                                  headers={"Metadata-Flavor": "Google"})
+                request = Request(
+                    "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+                    headers={"Metadata-Flavor": "Google"},
+                )
                 with self.http.open(request, timeout=10) as response:
                     doc = json.loads(response.read(16385))
-                self._credential = (doc["access_token"], time.monotonic() + max(0, doc["expires_in"] - 60))
+                self._credential = (
+                    doc["access_token"],
+                    time.monotonic() + max(0, doc["expires_in"] - 60),
+                )
             return self._credential[0]
 
     def read(self, name, limit):
         file = quote(f"mn-blueprints:{self.release}:{name}", safe="")
-        url = (f"https://artifactregistry.googleapis.com/download/v1/projects/{self.project}"
-               f"/locations/{self.location}/repositories/{self.repository}/files/{file}:download?alt=media")
+        url = (
+            f"https://artifactregistry.googleapis.com/download/v1/projects/{self.project}"
+            f"/locations/{self.location}/repositories/{self.repository}/files/{file}:download?alt=media"
+        )
         request = Request(url, headers={"Authorization": f"Bearer {self.credential()}"})
         with self.http.open(request, timeout=60) as response:
             data = response.read(limit + 1)
@@ -73,14 +84,22 @@ class Store:
             if not hmac.compare_digest(hashlib.sha256(data).hexdigest(), checksum):
                 raise ValueError("Catalog checksum mismatch")
             doc = json.loads(data)
-            if doc["schema_version"] != 1 or doc["release"] != self.release or not isinstance(doc["items"], list):
+            if (
+                doc["schema_version"] != 1
+                or doc["release"] != self.release
+                or not isinstance(doc["items"], list)
+            ):
                 raise ValueError("Invalid catalog")
             ids = set()
             for row in doc["items"]:
                 name, artifact = row["id"], row["artifact"]
-                if (not ID.fullmatch(name) or name in ids or artifact["file"] != f"{name}.zip"
-                        or not re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"])
-                        or not 0 < artifact["size_bytes"] <= MAX_BUNDLE):
+                if (
+                    not ID.fullmatch(name)
+                    or name in ids
+                    or artifact["file"] != f"{name}.zip"
+                    or not re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"])
+                    or not 0 < artifact["size_bytes"] <= MAX_BUNDLE
+                ):
                     raise ValueError("Invalid catalog entry")
                 ids.add(name)
             self._catalog = doc
@@ -89,7 +108,9 @@ class Store:
     def bundle(self, row):
         artifact = row["artifact"]
         data = self.read(artifact["file"], artifact["size_bytes"])
-        if len(data) != artifact["size_bytes"] or not hmac.compare_digest(hashlib.sha256(data).hexdigest(), artifact["sha256"]):
+        if len(data) != artifact["size_bytes"] or not hmac.compare_digest(
+            hashlib.sha256(data).hexdigest(), artifact["sha256"]
+        ):
             raise ValueError("Bundle checksum mismatch")
         return data
 
@@ -118,8 +139,10 @@ def handler(store):
                 if self.path.startswith(prefix):
                     auth = self.headers.get("Authorization", "")
                     if not hmac.compare_digest(auth, f"Bearer {store.download_token}"):
-                        return self.send(401, b'{"error":"download_authorization_required"}')
-                    file = self.path[len(prefix):]
+                        return self.send(
+                            401, b'{"error":"download_authorization_required"}'
+                        )
+                    file = self.path[len(prefix) :]
                     for row in store.catalog()["items"]:
                         if file == row["artifact"]["file"]:
                             return self.send(200, store.bundle(row), "application/zip")
@@ -131,4 +154,6 @@ def handler(store):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8080"))), handler(Store())).serve_forever()
+    ThreadingHTTPServer(
+        ("0.0.0.0", int(os.environ.get("PORT", "8080"))), handler(Store())
+    ).serve_forever()

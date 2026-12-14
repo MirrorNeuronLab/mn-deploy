@@ -653,8 +653,14 @@ def test_hung_machine_start_is_visible_and_does_not_pass_on_running_state(
     )
     assert result.returncode != 0
     assert "==> Starting Podman machine podman-machine-default" in result.stdout
-    assert "timed out after 120s: podman machine start" in result.stderr
-    assert "Starting machine; waiting for guest API" in result.stderr
+    if script == UNINSTALL:
+        log = next(tmp_path.glob("mn-uninstall.*"))
+        assert str(log) in result.stdout
+        diagnostics = log.read_text()
+    else:
+        diagnostics = result.stderr
+    assert "timed out after 120s: podman machine start" in diagnostics
+    assert "Starting machine; waiting for guest API" in diagnostics
     assert "Could not start Podman machine" in result.stdout
     assert "podman ps" not in calls and marker.read_text() == "keep this"
     assert not list(tmp_path.glob("mn-podman-timeout.*"))
