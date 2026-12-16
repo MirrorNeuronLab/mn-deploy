@@ -254,15 +254,6 @@ binary_default = false
 source_hash = "v2:9ee3b91a525ecf44a0645ef03645c1bc7ae8a5a75d6b19f60cc247596753f1a8"
 
 [[packages]]
-name = "mirrorneuron-code-search-skill"
-path = "mn-skills/code_search_skill"
-publish_group = "skill"
-version = "1.4.5"
-installer_groups = ["skill"]
-binary_default = false
-source_hash = "v2:f7cf5b1c14714e833a87ce6c5ccc2794a0831d525f0adfc58f1f6d1ff6dd00b8"
-
-[[packages]]
 name = "mirrorneuron-beam-analysis-skill"
 path = "mn-skills/beam_analysis_skill"
 publish_group = "skill"
@@ -325,28 +316,9 @@ installer_groups = []
 binary_default = false
 source_hash = "v2:94cae0decabb0bcc8962b8c7ca4864bd2a53e0e7794c65d4c8cfc29cf63eb780"
 
-[[packages]]
-name = "mirrorneuron-verification-checks-skill"
-path = "mn-skills/verification_checks_skill"
-publish_group = "skills"
-version = "1.4.5"
-installer_groups = []
-binary_default = false
-source_hash = "v2:15b6172d6c8080097d31f6da12c4d38beb335a69be73955ff9b8ba0f2e818d31"
-
-[[packages]]
-name = "mirrorneuron-comparison-evidence-skill"
-path = "mn-skills/comparison_evidence_skill"
-publish_group = "skills"
-version = "1.4.3"
-installer_groups = []
-binary_default = false
-
 # mn-sdk ships as one versioned set: this wheel (here) and its native host
 # binaries (GAR generic mn-sdk). A changed release bumps both together: the
 # update script writes python/pyproject.toml and rust/Cargo.toml (+ Cargo.lock).
-source_hash = "v2:b2aeaf73ee2f436e4c66df21e3502a3681430276be4ce5fb65c42a02f334901a"
-
 [[packages]]
 name = "mn-sdk"
 path = "mn-sdk/python"
