@@ -7,6 +7,8 @@ if [ "$MN_INSTALL_MODE_EXPLICIT" = N ]; then MN_INSTALL_MODE=local; fi
 MN_BUILD_MEMBRANE=N
 MN_MEMBRANE_BUILD_PREPARED=N
 MN_REBUILD=N
+MN_CLEAR_MODELS=N
+MN_RESET_MODEL_POLICY=preserve
 
 function print_unified_usage() {
   cat >&3 <<EOF
@@ -22,6 +24,8 @@ Usage: ./install_dev.sh [--mode local|github] [options]
   --rebuild          Discard earlier build output and compile everything again.
   --interactive      Choose components and startup interactively.
   --no-start         Prepare services without starting them.
+  --reset            Clear Redis and runtime data, keeping downloaded models. Requires YES.
+  --clear-models     Clear downloaded models. Use with --reset to clear both. Requires YES.
   --help-all         Show the full options for the selected source.
   -v, --verbose      Show build details.
 
@@ -35,7 +39,6 @@ function print_extended_usage() {
 
   --start-podman     Start an existing Podman installation and exit.
   --detect-only      Print installation status as JSON.
-  --reset            Clear existing data after confirming with YES.
 
 EOF
 }
@@ -90,11 +93,26 @@ function mn_configure_install_mode() {
         return 1
       fi
       MN_REBUILD=Y
+    elif [ "$arg" = --clear-models ]; then
+      if [ "$MN_NO_RUNTIME" = Y ] || [ "$MN_INSTALL_START_PODMAN" = Y ] || [ "$MN_INSTALL_DETECT_ONLY" = Y ]; then
+        print_error "--clear-models requires the runtime and conflicts with --no-runtime, --start-podman and --detect-only."
+        return 1
+      fi
+      MN_CLEAR_MODELS=Y
+      MN_RESET_MODEL_POLICY=clear
     else
       remaining+=("$arg")
     fi
   done
   MN_INSTALL_ARGS=(${remaining[@]+"${remaining[@]}"})
+  if [ "$MN_CLEAR_MODELS" = Y ] && [ "$MN_INSTALL_RESET" != Y ] && [ "$MN_INSTALL_HELP_REQUESTED" != Y ]; then
+    if [ "$MN_BUILD_MEMBRANE" = Y ] || [ "$MN_REBUILD" = Y ] || [ -n "$MN_INSTALL_VERSION" ] ||
+      [ "${#MN_INSTALL_ARGS[@]}" -ne 0 ]; then
+      print_error "Use --reset --clear-models to combine model cleanup with installation options."
+      return 1
+    fi
+    return 0
+  fi
   if [ "$MN_INSTALL_HELP_REQUESTED" != Y ] && [ "$MN_INSTALL_MODE" = local ] &&
     [ "$MN_NO_RUNTIME" != Y ] && [ "$MN_INSTALL_START_PODMAN" != Y ] && [ "$MN_INSTALL_DETECT_ONLY" != Y ]; then
     mn_sdk_manifest "$(mn_local_client_root)/mn-sdk" >/dev/null || return 1
@@ -199,6 +217,42 @@ function mn_preflight_reset() {
   if [ "$MN_INSTALL_MODE" = local ]; then
     mn_prepare_local_clients "$(mn_local_client_root)"
   fi
+}
+
+function mn_dev_clear_models() {
+  local path podman_available=N
+  mn_reset_resolve_home_or_exit
+  for path in "$MN_RESET_HOME/models" "$MN_RESET_HOME/models/llama.cpp" "$MN_RESET_HOME/model-runners"; do
+    if [ -L "$path" ]; then
+      print_error "Model cache path is a symlink: $path. Restore a local directory before retrying --clear-models."
+      return 1
+    fi
+  done
+  print_warning "Downloaded models in $MN_RESET_HOME and their Podman cache volumes will be removed."
+  if ! mn_confirm_destructive_operation 'Type YES to clear downloaded models: '; then
+    print_warning "Model cleanup cancelled."
+    return 0
+  fi
+
+  if command -v podman >/dev/null 2>&1; then
+    mn_ensure_podman_for_install || return 1
+    podman_available=Y
+  fi
+  mn_reset_stop_native_models || return 1
+  mn_reset_host_processes_or_exit models
+  if [ "$podman_available" = Y ]; then
+    mn_reset_additional_podman_state_or_exit models
+  fi
+  for path in "$MN_RESET_HOME/models/llama.cpp"/*; do
+    [ -d "$path" ] && [ ! -L "$path" ] || continue
+    mn_remove_path_or_exit "$path" "llama.cpp model cache"
+  done
+  mn_remove_path_or_exit "$MN_RESET_HOME/models/payloads" "model payloads"
+  for path in "$MN_RESET_HOME/model-runners"/*; do
+    [ -d "$path" ] && [ ! -L "$path" ] || continue
+    mn_remove_path_or_exit "$path/models" "managed model runner cache"
+  done
+  print_success "Cleared downloaded models."
 }
 
 # Source Dockerfiles only use public base images, so builds run with an empty
@@ -866,7 +920,8 @@ Options:
   --version TAG                 Install this release tag from each GitHub repo. If omitted, use each repo's default branch.
   --yes                         Use component defaults and require non-interactive sudo.
   --interactive                 Ask each install question before proceeding.
-  --reset                       Permanently clear runtime data first; requires typing YES.
+  --reset                       Clear Redis and runtime data, keeping downloaded models. Requires YES.
+  --clear-models                Clear downloaded models. Use with --reset to clear both. Requires YES.
   -v, --verbose                 Show installation details and command paths.
   --no-reinstall                Keep an existing install instead of overwriting it.
   --web-ui / --no-web-ui        Enable or skip the native Web UI.
@@ -1899,7 +1954,8 @@ Clones mn-client-support from GitHub if its sibling checkout is missing.
 Options:
   --yes                 Use component defaults and require non-interactive sudo.
   --interactive         Ask each install question before proceeding.
-  --reset               Permanently clear runtime data first; requires typing YES.
+  --reset               Clear Redis and runtime data, keeping downloaded models. Requires YES.
+  --clear-models        Clear downloaded models. Use with --reset to clear both. Requires YES.
   -v, --verbose         Show installation details and command paths.
   --web-ui              Enable the native Web UI.
   --no-web-ui           Skip the native Web UI.
@@ -2635,6 +2691,10 @@ EOF
 }
 
 function mn_install_runtime() {
+  if [ "$MN_CLEAR_MODELS" = Y ] && [ "$MN_INSTALL_RESET" != Y ] && [ "$MN_INSTALL_HELP_REQUESTED" != Y ]; then
+    mn_dev_clear_models
+    return
+  fi
   case "$MN_INSTALL_MODE" in
   local) run_install_local "$@" ;;
   github) run_install_github "$@" ;;

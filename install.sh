@@ -92,6 +92,7 @@ MN_INSTALL_HELP_REQUESTED="N"
 MN_INSTALL_HELP_ALL="N"
 MN_INSTALL_VERBOSE="${MN_INSTALL_VERBOSE:-N}"
 MN_INSTALL_RESET="N"
+MN_RESET_MODEL_POLICY=clear
 MN_INSTALL_DETECT_ONLY="N"
 MN_INSTALL_START_PODMAN="N"
 MN_INSTALL_CONNECT_COMMAND=""
@@ -1969,9 +1970,34 @@ function mn_reset_capture_cleanup_images() {
   fi
 }
 
+# Both host and Podman cleanup expand the paths in the shell doing the removal.
+# shellcheck disable=SC2016
+MN_RESET_REMOVE_NON_MODEL_FILES='
+  chmod u+rwx "$1" 2>/dev/null || true
+  for path in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+    case "${path##*/}" in models|model-runners) continue ;; esac
+    if [ -d "$path" ] && [ ! -L "$path" ]; then
+      chmod -R u+rwX "$path" 2>/dev/null || true
+    fi
+    rm -rf -- "$path"
+  done'
+
+function mn_reset_remove_home() {
+  if [ "$MN_RESET_MODEL_POLICY" = preserve ]; then
+    sh -ec "$MN_RESET_REMOVE_NON_MODEL_FILES" reset "$MN_RESET_HOME"
+  else
+    chmod -R u+rwX "$MN_RESET_HOME" 2>/dev/null || true
+    rm -rf "$MN_RESET_HOME"
+  fi
+}
+
 function mn_reset_remove_container_owned_files() {
   local cleanup_image
-  local cleanup_command='rm -rf /mnt/mn-reset/* /mnt/mn-reset/.[!.]* /mnt/mn-reset/..?*'
+  # shellcheck disable=SC2016
+  local cleanup_command='rm -rf "$1"/* "$1"/.[!.]* "$1"/..?*'
+  if [ "$MN_RESET_MODEL_POLICY" = preserve ]; then
+    cleanup_command="$MN_RESET_REMOVE_NON_MODEL_FILES"
+  fi
 
   # MN_RESET_HOME was resolved and rejected if it is a symlink before this
   # function can run. Mount only that exact runtime directory, never its
@@ -1981,7 +2007,7 @@ function mn_reset_remove_container_owned_files() {
     if mn_anonymous_podman run --pull=never --rm --user 0:0 \
       --volume "$MN_RESET_HOME:/mnt/mn-reset:rw" \
       --entrypoint /bin/sh \
-      "$cleanup_image" -ec "$cleanup_command" >/dev/null 2>&1; then
+      "$cleanup_image" -ec "$cleanup_command" reset /mnt/mn-reset >/dev/null 2>&1; then
       return 0
     fi
   done
@@ -1989,15 +2015,26 @@ function mn_reset_remove_container_owned_files() {
 }
 
 function mn_reset_confirm_or_exit() {
-  local confirmation=""
-
-  mn_reset_warning "RESET PERMANENTLY DELETES all MirrorNeuron runtime data in ${MN_RESET_HOME}."
+  mn_reset_warning "RESET PERMANENTLY DELETES MirrorNeuron runtime data in ${MN_RESET_HOME}."
   if [ -n "${VENV_DIR:-}" ]; then
     mn_reset_warning "The MirrorNeuron Python virtual environment at ${VENV_DIR} will also be removed."
   fi
-  mn_reset_warning "MirrorNeuron Podman containers and volumes will be removed, including all Redis data."
+  mn_reset_warning "MirrorNeuron runtime containers and all Redis data will be removed."
+  if [ "$MN_RESET_MODEL_POLICY" = preserve ]; then
+    mn_reset_warning "Downloaded models and their Podman cache volumes will be kept."
+  else
+    mn_reset_warning "Managed model files and Podman cache volumes will be removed."
+  fi
   mn_reset_warning "This cannot be undone, and --yes does not bypass this confirmation."
-  printf 'Type YES to reset MirrorNeuron and continue with a fresh install: ' >&3
+  if ! mn_confirm_destructive_operation 'Type YES to reset MirrorNeuron and continue with a fresh install: '; then
+    mn_reset_warning "Reset cancelled; no data was changed."
+    exit 0
+  fi
+}
+
+function mn_confirm_destructive_operation() {
+  local confirmation=""
+  printf '%s' "$1" >&3
 
   if [ -t 0 ]; then
     IFS= read -r confirmation || confirmation=""
@@ -2008,10 +2045,7 @@ function mn_reset_confirm_or_exit() {
     IFS= read -r confirmation || confirmation=""
   fi
 
-  if [ "$confirmation" != "YES" ]; then
-    mn_reset_warning "Reset cancelled; no data was changed."
-    exit 0
-  fi
+  [ "$confirmation" = YES ]
 }
 
 function mn_reset_podman_state_or_exit() {
@@ -2216,7 +2250,7 @@ function mn_reset_host_processes_or_exit() {
     mn_reset_error "Python is required to verify runtime host-process cleanup."
     exit 1
   fi
-  if ! "$reset_python" - "$MN_RESET_HOME" <<'MN_RESET_PROCESSES'; then
+  if ! "$reset_python" - "$MN_RESET_HOME" "${1:-runtime}" <<'MN_RESET_PROCESSES'; then
 import datetime
 import json
 import os
@@ -2228,9 +2262,11 @@ import sys
 import time
 
 home = Path(sys.argv[1]).resolve()
+models_only = sys.argv[2:] == ["models"]
 metadata = {}
 helper_commands = {}
-for pattern in ("pids/*.pid", "runs/*/event_relay.json", "runs/*/pre_launch_process.json"):
+patterns = () if models_only else ("pids/*.pid", "runs/*/event_relay.json", "runs/*/pre_launch_process.json")
+for pattern in patterns:
     for path in home.glob(pattern):
         try:
             if path.is_symlink() or path.stat().st_size > 65536:
@@ -2255,6 +2291,9 @@ modules = ("mn_sdk.blueprint_support.event_relay", "mn_sdk.rag.shared_service", 
            "mn_cli.runtime.watchdog", "mn_cli.runtime.model_sync_monitor",
            "mn_cli.runtime.storage_sync_monitor", "mn_sdk.native_runtime_service")
 executables = ("mn-api", "mn-native-sdk-grpc", "mn-web-ui-server", "model-runner", "llama-server")
+if models_only:
+    modules = ()
+    executables = ("model-runner", "llama-server")
 
 def processes():
     result = subprocess.run(["ps", "-axo", "pid=,uid=,stat=,lstart=,args="],
@@ -2321,7 +2360,7 @@ MN_RESET_PROCESSES
 function mn_reset_additional_podman_state_or_exit() {
   local reset_python
   reset_python="$(command -v python3 || command -v python)"
-  if ! "$reset_python" - "$MN_RESET_HOME" <<'MN_RESET_PODMAN_OWNERS'; then
+  if ! "$reset_python" - "$MN_RESET_HOME" "${1:-runtime}" "$MN_RESET_MODEL_POLICY" <<'MN_RESET_PODMAN_OWNERS'; then
 import hashlib
 import json
 from pathlib import Path
@@ -2329,30 +2368,33 @@ import subprocess
 import sys
 
 home = Path(sys.argv[1]).resolve()
+scope, model_policy = sys.argv[2:] or ("runtime", "clear")
 
 def podman(*args):
     return subprocess.run(["podman", *args], check=True, capture_output=True, text=True, timeout=60).stdout.strip()
 
 # Worker Compose uses a separate project. Bind mounts establish installation
 # ownership even when its ledger was lost; a shared project label alone cannot.
-project = "mirror-neuron-workers"
-env = home / "docker-compose.env"
-if env.exists():
-    for line in env.read_text().splitlines():
-        if line.startswith("MN_DOCKER_WORKER_COMPOSE_PROJECT="):
-            project = line.split("=", 1)[1]
-for container in podman("ps", "-aq", "--filter", f"label=com.docker.compose.project={project}").splitlines():
-    mounts = json.loads(podman("inspect", "--format", "{{json .Mounts}}", container))
-    if any(str(mount.get("Source", "")) == str(home) or
-           str(mount.get("Source", "")).startswith(str(home) + "/") for mount in mounts):
-        podman("rm", "-f", container)
+if scope == "runtime":
+    project = "mirror-neuron-workers"
+    env = home / "docker-compose.env"
+    if env.exists():
+        for line in env.read_text().splitlines():
+            if line.startswith("MN_DOCKER_WORKER_COMPOSE_PROJECT="):
+                project = line.split("=", 1)[1]
+    for container in podman("ps", "-aq", "--filter", f"label=com.docker.compose.project={project}").splitlines():
+        mounts = json.loads(podman("inspect", "--format", "{{json .Mounts}}", container))
+        if any(str(mount.get("Source", "")) == str(home) or
+               str(mount.get("Source", "")).startswith(str(home) + "/") for mount in mounts):
+            podman("rm", "-f", container)
 
 # Clean also interrupted pulls that had not yet published a registry record.
 home_filter = f"label=io.mirrorneuron.model.home={home}"
 for container in podman("ps", "-aq", "--filter", home_filter).splitlines():
     podman("rm", "-f", container)
-for volume in podman("volume", "ls", "-q", "--filter", home_filter).splitlines():
-    podman("volume", "rm", volume)
+if model_policy == "clear":
+    for volume in podman("volume", "ls", "-q", "--filter", home_filter).splitlines():
+        podman("volume", "rm", volume)
 
 # Podman models own labeled cache volumes outside MN_HOME. Only remove
 # the exact model identities recorded by this installation, never shared images.
@@ -2364,8 +2406,10 @@ if registry.exists():
             continue
         digest = hashlib.sha256(model_id.encode()).hexdigest()[:20]
         container = f"mn-model-{digest}"
-        volume = container + "-cache"
-        for kind, name in (("container", container), ("volume", volume)):
+        resources = [("container", container)]
+        if model_policy == "clear":
+            resources.append(("volume", container + "-cache"))
+        for kind, name in resources:
             found = subprocess.run(["podman", kind, "inspect", "--format", "{{json .Config.Labels}}" if kind == "container" else "{{json .Labels}}", name],
                                    capture_output=True, text=True, timeout=10)
             if found.returncode:
@@ -2373,10 +2417,18 @@ if registry.exists():
             labels = json.loads(found.stdout)
             if not isinstance(labels, dict) or labels.get("io.mirrorneuron.model.id") != model_id:
                 raise SystemExit("Model resource ownership could not be verified; reset stopped.")
+            if labels.get("io.mirrorneuron.model.home") not in (None, str(home)):
+                continue
             podman("rm", "-f", name) if kind == "container" else podman("volume", "rm", name)
 MN_RESET_PODMAN_OWNERS
     mn_reset_error "Additional runtime Podman resources could not be cleared; data was preserved."
     exit 1
+  fi
+}
+
+function mn_reset_stop_native_models() {
+  if compgen -G "$MN_RESET_HOME/models/llama.cpp/*/server.json" >/dev/null && [ -x "$MN_RESET_HOME/venv/bin/python" ]; then
+    MN_HOME="$MN_RESET_HOME" "$MN_RESET_HOME/venv/bin/python" -m mn_sdk.models.native_llama stop-all
   fi
 }
 
@@ -2395,9 +2447,7 @@ function mn_reset_install_state() {
   fi
   printf '==> Verifying the existing runtime before cleanup\n' >&3
   mn_reset_verify_container_home_or_exit
-  if compgen -G "$MN_RESET_HOME/models/llama.cpp/*/server.json" >/dev/null && [ -x "$MN_RESET_HOME/venv/bin/python" ]; then
-    MN_HOME="$MN_RESET_HOME" "$MN_RESET_HOME/venv/bin/python" -m mn_sdk.models.native_llama stop-all || exit 1
-  fi
+  mn_reset_stop_native_models || exit 1
   mn_reset_host_processes_or_exit
   mn_reset_additional_podman_state_or_exit
   mn_reset_podman_state_or_exit
@@ -2416,9 +2466,8 @@ function mn_reset_install_state() {
 
   printf '==> Recreating MirrorNeuron runtime data directory\n' >&3
   if [ -d "$MN_RESET_HOME" ]; then
-    chmod -R u+rwX "$MN_RESET_HOME" 2>/dev/null || true
     # Podman can remove entries the host user cannot delete from the bind mount.
-    if ! host_remove_error="$(rm -rf "$MN_RESET_HOME" 2>&1)"; then
+    if ! host_remove_error="$(mn_reset_remove_home 2>&1)"; then
       print_detail "Removing the remaining runtime files through Podman."
       if ! mn_reset_remove_container_owned_files; then
         if [ -n "$host_remove_error" ]; then
@@ -2428,7 +2477,7 @@ function mn_reset_install_state() {
         mn_reset_error "Podman could not clean the remaining runtime files. Verify Podman access, then repair ownership and rerun --reset."
         exit 1
       fi
-      if ! rm -rf "$MN_RESET_HOME"; then
+      if ! mn_reset_remove_home; then
         mn_reset_error "Could not remove MirrorNeuron runtime data after Podman cleanup: ${MN_RESET_HOME}"
         exit 1
       fi
@@ -4166,6 +4215,10 @@ function mn_configure_install_mode() {
     case "$arg" in
     --build-*)
       print_error "$arg is a source-build option. Use install_dev.sh."
+      return 1
+      ;;
+    --clear-models)
+      print_error "--clear-models is available in install_dev.sh."
       return 1
       ;;
     esac

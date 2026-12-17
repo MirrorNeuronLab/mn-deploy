@@ -73,6 +73,12 @@ checkouts. Set `MN_CLIENT_SOURCE_ROOT` to select a different client workspace.
 A missing `mn-client-support` sibling is cloned from `main`. Use
 `./install_dev.sh --mode github` for GitHub sources and `--help-all` for options.
 
+Use `./install_dev.sh --reset` to reinstall with fresh Redis and runtime data
+while reusing downloaded models. `./install_dev.sh --clear-models` removes
+managed model downloads and their Podman cache volumes without reinstalling.
+Use `./install_dev.sh --reset --clear-models` to clear both. Each command
+requires typing `YES`.
+
 Install Rust with rustup. Run `./scripts/dev/prepare-dev-toolchain.sh` to prepare the Rust
 `wasm32-wasip2` target, the WASI C toolchain used to build `mn-api`, and Podman.
 The script installs Podman if needed and verifies its API before reporting success.
@@ -810,7 +816,7 @@ only what changed. Local source changes are always compiled, with or without
 flags; local mode also runs the Web UI build when npm is available.
 `./install_dev.sh --rebuild` discards those Cargo caches and
 builds images with `--no-cache`. A caller's `CARGO_TARGET_DIR` is never removed.
-`--reset` and uninstalling remove `$MN_HOME`, including the Cargo caches.
+`--reset` and uninstalling clear the Cargo caches under `$MN_HOME`.
 
 ## Delete GAR package versions
 

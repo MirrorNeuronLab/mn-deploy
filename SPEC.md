@@ -45,6 +45,14 @@ Fresh Compose and direct Docker Core launches receive these same generated
 credentials. Source checkouts, user documents and external outputs are preserved.
 Only the reset owner may start services while installation is in progress.
 
+For local and GitHub source installs, `install_dev.sh --reset` preserves
+`$MN_HOME/models`, `$MN_HOME/model-runners` and installation-owned Podman model
+cache volumes during the runtime reset. `--reset --clear-models` includes
+them in the reset. On its own, `--clear-models` stops owned model servers and
+removes native model caches, staged model payloads, managed model runner weights
+and Podman model cache volumes. It leaves the registry, Redis and other runtime
+state in place. Both forms require exact `YES` confirmation.
+
 ## Purpose
 
 `mn-deploy` is the installation, service-management, release-support, and
@@ -465,7 +473,7 @@ only what changed. Local source changes are always compiled, with or without
 flags; local mode also runs the Web UI build when npm is available.
 `./install_dev.sh --rebuild` discards those Cargo caches and
 builds images with `--no-cache`. A caller's `CARGO_TARGET_DIR` is never removed.
-`--reset` and uninstalling remove `$MN_HOME`, including the Cargo caches.
+`--reset` and uninstalling clear the Cargo caches under `$MN_HOME`.
 
 ## Explicit GAR cleanup
 
