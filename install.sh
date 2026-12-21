@@ -1693,7 +1693,10 @@ function mn_prepare_container_sdk() (
     print_error "SDK $SDK_INSTALL_VERSION does not support the Podman runtime. Select the matching released SDK version."
     exit 1
   fi
-  export MN_PIP_INDEX_URL="$(mn_python_index_url)" MN_PIP_EXTRA_INDEX_URL
+  # This value is intentionally exported only inside this subshell.
+  # shellcheck disable=SC2030
+  MN_PIP_INDEX_URL="$(mn_python_index_url)" || exit 1
+  export MN_PIP_INDEX_URL MN_PIP_EXTRA_INDEX_URL
   export MN_GAR_PROJECT MN_GAR_LOCATION MN_GAR_REPOSITORY MN_WAC_VERSION
   export MN_GENERIC_GAR_REPOSITORY MN_SDK_GAR_REPOSITORY
   export MN_DEFAULT_CORE_GAR_PROJECT MN_DEFAULT_CORE_GAR_LOCATION
@@ -1727,6 +1730,8 @@ function mn_binary_python() {
   mn_container_command "$INSTALL_DIR" "$MN_BINARY_IMAGE" "$MN_BINARY_SDK_GENERATION/venv/bin/python" "$@"
 }
 
+# The quoted variables below belong to the generated launcher scripts.
+# shellcheck disable=SC2016
 function mn_install_container_runtime_launchers() {
   local stage=$1 name destination staged
   mkdir -p "$BIN_DIR"
@@ -1875,13 +1880,13 @@ function mn_binary_install_exit() {
     local previous_generation generation_name
     previous_generation="$(readlink "$MN_BINARY_BACKUP/venv")"
     case "$previous_generation" in
-      runtime-releases/runtime.*/venv)
-        generation_name="${previous_generation#runtime-releases/}"
-        generation_name="${generation_name%/venv}"
-        if [[ "$generation_name" =~ ^runtime\.[A-Za-z0-9]+$ ]]; then
-          rm -rf "$INSTALL_DIR/runtime-releases/$generation_name"
-        fi
-        ;;
+    runtime-releases/runtime.*/venv)
+      generation_name="${previous_generation#runtime-releases/}"
+      generation_name="${generation_name%/venv}"
+      if [[ "$generation_name" =~ ^runtime\.[A-Za-z0-9]+$ ]]; then
+        rm -rf "$INSTALL_DIR/runtime-releases/$generation_name"
+      fi
+      ;;
     esac
   fi
   rm -rf "$MN_BINARY_BACKUP"
@@ -1939,10 +1944,14 @@ for destination, binary in (("bin/mn-runtime", "mn-runtime"), ("server.sh", "mn-
     os.replace(script.name, target)
 PY_MN_SDK_LAUNCHER
   if [ "${START_NOW:-N}" = Y ] && [ "$(uname -s)" = Linux ] && [ -d /run/systemd/system ]; then
+    # This overrides the runtime start function used after configuration.
+    # shellcheck disable=SC2329
     function mn_start_installed_runtime() {
       mn_run_runtime_start_command "$VENV_DIR/bin/python" -m mn_sdk.host.boot_service --start "$INSTALL_DIR"
     }
   fi
+  # Used indirectly by the runtime setup functions.
+  # shellcheck disable=SC2329
   function runtime_compose() {
     MN_HOME="$INSTALL_DIR" "$VENV_DIR/bin/mn-runtime" compose -- "$@"
   }
@@ -2568,7 +2577,10 @@ function mn_reset_container_resources() {
     mounts="$(podman inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' "$resource")" || return 1
     while IFS= read -r source; do
       case "$source" in
-      "$MN_RESET_HOME" | "$MN_RESET_HOME"/*) podman rm -f "$resource" || return 1; break ;;
+      "$MN_RESET_HOME" | "$MN_RESET_HOME"/*)
+        podman rm -f "$resource" || return 1
+        break
+        ;;
       esac
     done <<<"$mounts"
   done <<<"$ids"
@@ -2588,7 +2600,8 @@ function mn_reset_container_resources() {
   image="${image:-mirror-neuron-core:latest}"
   # Inspect old registry records in the released Python environment. Podman
   # ownership checks and removals still happen against the selected host engine.
-  ids="$(mn_container_command "$MN_RESET_HOME" "$image" python3 - "$MN_RESET_HOME/models/registry.json" <<'MN_MODEL_IDS'
+  ids="$(
+    mn_container_command "$MN_RESET_HOME" "$image" python3 - "$MN_RESET_HOME/models/registry.json" <<'MN_MODEL_IDS'
 import hashlib, json, sys
 with open(sys.argv[1]) as source:
     for model_id, model in json.load(source).get("models", {}).items():
@@ -2620,7 +2633,10 @@ MN_MODEL_IDS
 function mn_reset_additional_podman_state_or_exit() {
   local reset_python
   if [ "${MN_INSTALL_MODE:-}" = binary ]; then
-    mn_reset_container_resources || { mn_reset_error "Additional runtime Podman resources could not be cleared; data was preserved."; exit 1; }
+    mn_reset_container_resources || {
+      mn_reset_error "Additional runtime Podman resources could not be cleared; data was preserved."
+      exit 1
+    }
     return 0
   fi
   reset_python="$(command -v python3 || command -v python)"
@@ -3378,6 +3394,8 @@ run_install_binary() {
   MN_GAR_PROJECT="${MN_GAR_PROJECT:-}"
   MN_GAR_LOCATION="${MN_GAR_LOCATION:-$MN_DEFAULT_PYTHON_GAR_LOCATION}"
   MN_GAR_REPOSITORY="${MN_GAR_REPOSITORY:-$MN_DEFAULT_PYTHON_GAR_REPOSITORY}"
+  # The container preparation subshell does not change this parent value.
+  # shellcheck disable=SC2031
   MN_PIP_INDEX_URL="${MN_PIP_INDEX_URL:-${MN_PYTHON_INDEX_URL:-}}"
   MN_PIP_EXTRA_INDEX_URL="${MN_PIP_EXTRA_INDEX_URL:-${MN_PYTHON_EXTRA_INDEX_URL:-https://pypi.org/simple}}"
   MN_HOST_HOME_DIR="${MN_HOST_HOME_DIR:-${MN_HOST_MN_DIR:-${INSTALL_DIR}}}"

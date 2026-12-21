@@ -7,7 +7,8 @@ fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/host" "$fixture/container" "$fixture/home"
 export TEST_ROOT="$fixture"
-export TEST_HOST_PYTHON="$(command -v python3)"
+TEST_HOST_PYTHON="$(command -v python3)"
+export TEST_HOST_PYTHON
 export TEST_SYSTEM_PATH="$PATH"
 
 for name in python python3 python3.12 pip git uv brew; do
@@ -139,7 +140,10 @@ export MN_INSTALL_VERBOSE=Y
 install_runtime() {
   /bin/bash "$deploy/install.sh" --runtime-only --yes --no-start --no-redis --no-context-engine --no-openshell --verbose "$@" >"$fixture/install.log" 2>&1
 }
-install_runtime || { cat "$fixture/install.log"; exit 1; }
+install_runtime || {
+  cat "$fixture/install.log"
+  exit 1
+}
 
 [ ! -e "$fixture/forbidden" ]
 [ -L "$MN_HOME/venv" ]
@@ -154,7 +158,10 @@ grep -q 'container Python' "$fixture/engine"
 # Reinstall replaces only the managed Linux environment, retaining state.
 previous=$(readlink "$MN_HOME/venv")
 printf 'durable job state\n' >"$MN_HOME/durable"
-install_runtime || { cat "$fixture/install.log"; exit 1; }
+install_runtime || {
+  cat "$fixture/install.log"
+  exit 1
+}
 current=$(readlink "$MN_HOME/venv")
 [ "$current" != "$previous" ]
 [ ! -e "$MN_HOME/$previous" ]
@@ -170,11 +177,15 @@ fi
 [ -x "$MN_HOME/bin/mn-runtime" ]
 [ -f "$MN_HOME/durable" ]
 
-printf 'YES\n' | install_runtime --reset || { cat "$fixture/install.log"; exit 1; }
+printf 'YES\n' | install_runtime --reset || {
+  cat "$fixture/install.log"
+  exit 1
+}
 [ ! -e "$MN_HOME/durable" ]
 [ -L "$MN_HOME/venv" ]
 /bin/bash "$deploy/uninstall.sh" --runtime-only --yes --verbose >"$fixture/uninstall.log" 2>&1 || {
-  cat "$fixture/uninstall.log"; exit 1
+  cat "$fixture/uninstall.log"
+  exit 1
 }
 [ ! -e "$MN_HOME" ]
 [ ! -e "$fixture/forbidden" ]
@@ -188,11 +199,11 @@ for name in mn mn-api mn-client-support; do
   /usr/bin/shasum -a 256 "$fixture/dist/$name.wasm" >"$fixture/dist/$name.wasm.sha256"
 done
 case "$(uname -s)/$(uname -m)" in
-  Darwin/arm64) target=aarch64-apple-darwin ;;
-  Darwin/x86_64) target=x86_64-apple-darwin ;;
-  Linux/aarch64 | Linux/arm64) target=aarch64-unknown-linux-gnu ;;
-  Linux/x86_64) target=x86_64-unknown-linux-gnu ;;
-  *) exit 1 ;;
+Darwin/arm64) target=aarch64-apple-darwin ;;
+Darwin/x86_64) target=x86_64-apple-darwin ;;
+Linux/aarch64 | Linux/arm64) target=aarch64-unknown-linux-gnu ;;
+Linux/x86_64) target=x86_64-unknown-linux-gnu ;;
+*) exit 1 ;;
 esac
 cp "$fixture/payload" "$fixture/dist/mn-web-ui-server-$target"
 /usr/bin/shasum -a 256 "$fixture/dist/mn-web-ui-server-$target" >"$fixture/dist/mn-web-ui-server-$target.sha256"
@@ -207,14 +218,16 @@ chmod +x "$fixture/wasmtime"
 export MN_CLIENT_DIST_DIR="$fixture/dist" MN_WASMTIME_BIN="$fixture/wasmtime"
 MN_HOME="$fixture/home/full" MN_WEB_UI_DIST_DIR="$fixture/webui" \
   /bin/bash "$deploy/install.sh" --yes --no-start --no-redis --no-context-engine --no-openshell --verbose >"$fixture/full.log" 2>&1 || {
-  cat "$fixture/full.log"; exit 1
+  cat "$fixture/full.log"
+  exit 1
 }
 [ -x "$fixture/home/full/bin/mn" ]
 [ -x "$fixture/home/full/bin/mn-runtime" ]
 [ -f "$fixture/home/full/webui/index.html" ]
 count=$(wc -l <"$fixture/engine")
 MN_HOME="$fixture/home/client" /bin/bash "$deploy/install.sh" --no-runtime --yes >"$fixture/client.log" 2>&1 || {
-  cat "$fixture/client.log"; exit 1
+  cat "$fixture/client.log"
+  exit 1
 }
 [ -x "$fixture/home/client/bin/mn" ]
 [ ! -e "$fixture/home/client/venv" ]
