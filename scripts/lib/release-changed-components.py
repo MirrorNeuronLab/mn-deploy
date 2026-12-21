@@ -1352,11 +1352,12 @@ def website_scripts():
     return paths
 
 
-def website_snapshot(planned):
+def website_snapshot(planned=None):
     paths = website_scripts()
     entry = WEBSITE / paths[0]
     if (
-        not planned["packages"]
+        planned is not None
+        and not planned["packages"]
         and [c["kind"] for c in planned["components"]] == ["clients"]
         and re.search(rb"^mn_public_client_version=", entry.read_bytes(), re.M)
     ):

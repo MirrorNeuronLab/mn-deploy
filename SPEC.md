@@ -302,6 +302,11 @@ with `--apply`; its read-only `--plan` is the default and uses an explicitly sel
 or `python3` on PATH when that environment is absent. Planning requires Python
 3.12 with `packaging` and `tomllib`; publishing retains the Python 3.12 contract.
 Preview never prepares an environment or installs dependencies.
+With `--apply --publish-scripts`, the aggregate release snapshots the clean
+website installer files before publication, then publishes installers from the
+pushed `mn-deploy` release tag as its last phase. A failed website push can
+resume from `publish-scripts` with the original version and publication flag;
+the saved website snapshot prevents overwriting concurrent installer changes.
 
 Aggregate preparation commits metadata locally, including matching SDK Python,
 Cargo workspace and lockfile versions. A disposable candidate inventory allows

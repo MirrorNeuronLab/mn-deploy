@@ -30,7 +30,8 @@ validator = module("validate-python-dists.py")
 stager = module("stage-python-sources.py")
 
 
-def test_prepared_release_failure_recommends_publishing_phase(tmp_path):
+@pytest.mark.parametrize("publish_scripts", ["N", "Y"])
+def test_prepared_release_failure_recommends_publishing_phase(tmp_path, publish_scripts):
     repo = repository(tmp_path, "mn-deploy")
     (repo / "install.sh").write_text("prepared\n")
     commit(repo)
@@ -46,7 +47,7 @@ def test_prepared_release_failure_recommends_publishing_phase(tmp_path):
             "bash",
             "-c",
             'source "$1"; REPOSITORIES=(mn-deploy); '
-            "VERSION=2.0.2; TAG=v2.0.2; CURRENT_PHASE=prepare; exit 1",
+            f"VERSION=2.0.2; TAG=v2.0.2; CURRENT_PHASE=prepare; PUBLISH_SCRIPTS={publish_scripts}; exit 1",
             "test",
             str(functions),
         ],
@@ -56,6 +57,7 @@ def test_prepared_release_failure_recommends_publishing_phase(tmp_path):
     assert result.returncode == 1
     assert "--resume-from computer-use" in result.stderr
     assert "--resume-from prepare" not in result.stderr
+    assert ("--publish-scripts" in result.stderr) == (publish_scripts == "Y")
 
 
 def test_wasmtime_resolution_uses_installed_client_and_rejects_invalid_override(
@@ -319,6 +321,89 @@ def repository(root, name="repo"):
 def commit(repo):
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "fixture")
+
+
+def test_aggregate_installer_publication_resumes_from_the_pushed_tag(tmp_path):
+    deploy = repository(tmp_path, "mn-deploy")
+    website = repository(tmp_path, "mn-website")
+    scripts = ("install.sh", "uninstall.sh")
+    for name in scripts:
+        (deploy / name).write_text(f"released {name}\n")
+        (deploy / name).chmod(0o755)
+    for name in (
+        "release.sh",
+        "release/common.sh",
+        "lib/release-changed-components.py",
+        "lib/publish-release-scripts.py",
+    ):
+        target = deploy / "scripts" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(SCRIPTS / name, target)
+    (website / "public").mkdir()
+    for name in scripts:
+        (website / "public" / name).write_text(f"old {name}\n")
+    remotes = {}
+    for repo in (deploy, website):
+        commit(repo)
+        git(repo, "branch", "-M", "main")
+        remote = tmp_path / f"{repo.name}.git"
+        git(repo, "init", "--bare", "--initial-branch=main", "-q", str(remote))
+        git(repo, "remote", "add", "origin", str(remote))
+        git(repo, "push", "-q", "origin", "main")
+        remotes[repo] = remote
+    tag = "v2.0.3"
+    git(deploy, "tag", "-a", tag, "-m", "release")
+    env = {
+        **os.environ,
+        "MN_WEBSITE_DIR": str(website),
+        "MN_PUBLISH_PYTHON": sys.executable,
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    prepared = subprocess.run(
+        [sys.executable, deploy / "scripts/lib/publish-release-scripts.py", "prepare", tag],
+        env=env, capture_output=True, text=True,
+    )
+    assert prepared.returncode == 0, prepared.stderr
+
+    def resume():
+        return subprocess.run(
+            [deploy / "scripts/release.sh", "all", "-v", tag[1:], "--apply",
+             "--publish-scripts", "--resume-from", "publish-scripts"],
+            env=env, capture_output=True, text=True,
+        )
+
+    unpushed = resume()
+    assert unpushed.returncode != 0
+    assert "must be pushed" in unpushed.stderr
+    assert (website / "public/install.sh").read_text() == "old install.sh\n"
+    git(deploy, "push", "-q", "origin", f"refs/tags/{tag}")
+    (deploy / "install.sh").write_text("later development installer\n")
+    commit(deploy)
+
+    website_installer = website / "public/install.sh"
+    website_installer.write_text("concurrent website change\n")
+    conflict = resume()
+    assert conflict.returncode != 0
+    assert "changed during publishing" in conflict.stderr
+    assert (website / "public/uninstall.sh").read_text() == "old uninstall.sh\n"
+    website_installer.write_text("old install.sh\n")
+    (website / "unrelated.txt").write_text("staged\n")
+    git(website, "add", "unrelated.txt")
+
+    git(website, "remote", "set-url", "origin", str(tmp_path / "missing.git"))
+    failed_push = resume()
+    assert failed_push.returncode != 0
+    assert "--resume-from publish-scripts --publish-scripts" in failed_push.stderr
+    assert git(website, "diff", "--cached", "--name-only") == "unrelated.txt"
+    published_commit = git(website, "rev-parse", "HEAD")
+    git(website, "remote", "set-url", "origin", str(remotes[website]))
+    succeeded = resume()
+    assert succeeded.returncode == 0, succeeded.stderr
+    assert git(remotes[website], "rev-parse", "main") == published_commit
+    for name in scripts:
+        assert git(remotes[website], "show", f"main:public/{name}") == f"released {name}"
+        assert (website / "public" / name).stat().st_mode & 0o111
+    assert git(website, "diff", "--cached", "--name-only") == "unrelated.txt"
 
 
 @pytest.mark.parametrize("platform", ["linux/amd64", "linux/arm64"])

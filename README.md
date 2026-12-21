@@ -79,9 +79,11 @@ using the host package manager, prepares Rust with rustup, uv and Python 3.12,
 Node.js and npm, the WASI SDK, and Podman. It supports macOS and Linux
 (APT, DNF and Pacman), including ARM64 Spark hosts. Package installation may
 require sudo. On macOS, install the Xcode Command Line Tools and Homebrew first.
-The script reuses working tools and caches the checksum-verified Node.js 24
-distribution when the host Node.js version is incompatible with the Web UI.
-The source installer finds the prepared tools automatically.
+The script reuses working tools and installs a checksum-verified Node.js 24
+distribution with npm when either command is missing or the host Node.js version
+is incompatible with the Web UI. It exposes the installed commands in
+`${XDG_BIN_HOME:-$HOME/.local/bin}` and prints a PATH command when needed for the
+current shell. The source installer finds the prepared tools automatically.
 
 Run `./install_dev.sh --no-runtime` for the Wasm clients. The default uses the sibling
 checkouts. Set `MN_CLIENT_SOURCE_ROOT` to select a different client workspace.
@@ -793,6 +795,12 @@ uses `MN_PUBLISH_PYTHON`, the existing publishing environment (`MN_GAR_PUBLISH_V
 or `.venv-gar-publish` in `mn-deploy`), or `python3` on PATH when that environment
 is absent. Planning needs Python 3.12 with `packaging` and `tomllib`, without
 the publishing dependencies. Preview never installs dependencies.
+
+Run `./scripts/release.sh all --apply --publish-scripts` to also publish the
+tagged `install.sh` and `uninstall.sh` to the public website after the full
+release completes. Keep the website checkout's installer files clean before
+starting the release. Website publication has its own `publish-scripts` resume
+phase.
 
 Each publishing step is a named resume phase. On failure, the script prints the
 exact recovery command, for example:

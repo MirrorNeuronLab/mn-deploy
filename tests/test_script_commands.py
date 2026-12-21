@@ -41,6 +41,7 @@ def test_command_requires_an_explicit_action(script, tmp_path):
     ("script", "action", "option"),
     [
         ("release.sh", "all", "--resume-from"),
+        ("release.sh", "all", "--publish-scripts"),
         ("release.sh", "changed", "--publish-scripts"),
         ("release.sh", "check-runtime", "--two-runtimes"),
         ("publish/publish-component.sh", "clients", "--from-tag"),
@@ -64,6 +65,11 @@ def test_action_passes_options_to_its_own_handler(script, action, option, tmp_pa
     [
         (["--plan", "--apply"], "mutually exclusive"),
         (["-v", "1.2.3", "--resume-from", "web-ui"], "add --apply"),
+        (["--plan", "--publish-scripts"], "--publish-scripts requires --apply"),
+        (
+            ["--apply", "-v", "1.2.3", "--resume-from", "publish-scripts"],
+            "--resume-from publish-scripts requires --publish-scripts",
+        ),
     ],
 )
 def test_release_all_rejects_publishing_flags_without_apply(args, message, tmp_path):
@@ -75,9 +81,9 @@ def test_release_all_rejects_publishing_flags_without_apply(args, message, tmp_p
 def test_release_all_help_documents_apply(tmp_path):
     result = run(tmp_path, SCRIPTS / "release.sh", "all", "--help")
     assert "[--plan | --apply]" in result.stdout
-    for option in ("--version", "--auto", "--plan", "--apply", "--resume-from"):
+    for option in ("--version", "--auto", "--plan", "--apply", "--resume-from", "--publish-scripts"):
         assert option in result.stdout
-    assert "changed --apply --publish-scripts" in result.stdout
+    assert "all --apply --publish-scripts" in result.stdout
 
 
 def test_release_help_shows_commands_and_installer_publication(tmp_path):
@@ -86,6 +92,7 @@ def test_release_help_shows_commands_and_installer_publication(tmp_path):
     for command in ("all --plan", "all --apply", "changed --plan", "check-runtime"):
         assert command in result.stdout
     assert "changed --apply --publish-scripts" in result.stdout
+    assert "all --apply --publish-scripts" in result.stdout
     assert not list(tmp_path.iterdir())
 
 

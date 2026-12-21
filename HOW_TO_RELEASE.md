@@ -36,6 +36,7 @@ Run the orchestrator from `mn-deploy`:
 ```bash
 ./scripts/release.sh all --plan   # Preview (the default) using local tags; no writes or publishing.
 ./scripts/release.sh all --apply  # Refresh tags and release changed committed sources.
+./scripts/release.sh all --apply --publish-scripts  # Also publish the public installers.
 ```
 
 The command:
@@ -49,10 +50,15 @@ The command:
 4. builds, publishes, and verifies all artifacts from the local sibling
    worktrees in GAR;
 5. atomically pushes each repository's prepared `main` and source tag only after
-   GAR verification succeeds; and
-6. updates named blueprint dependency pins and records the release.
+   GAR verification succeeds;
+6. updates named blueprint dependency pins and records the release; and
+7. with `--publish-scripts`, copies the tagged installer and uninstaller to
+   `mn-website/public` and commits and pushes the website's `main` branch.
 
-If publishing fails, prepared commits and tags remain local and can be reused by a retry as long
+The website checkout (override with `MN_WEBSITE_DIR`) must be on `main`, with
+an `origin` remote and clean installer files when starting the release.
+
+If artifact publishing fails, prepared commits and tags remain local and can be reused by a retry as long
 as they still point at `HEAD`. A remote release tag is treated as immutable and
 causes a new aggregate release attempt to stop.
 
@@ -211,6 +217,8 @@ sources are removed on success or failure.
 Archive extraction requires a current Python 3.12+ with `tarfile.data_filter`.
 
 After a failure, use the printed explicit version and `--resume-from` phase.
+If only website publication fails, resume with `--resume-from publish-scripts`
+using the same explicit version, `--apply`, and `--publish-scripts`.
 Do not use automatic version selection to retry a partially published release.
 Resumes allow unpublished prepared commits and committed deployment tooling fixes
 but reject changed installer, Compose, package-index, or release-snapshot inputs.

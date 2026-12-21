@@ -6,7 +6,7 @@ usage='Usage: ./scripts/prepare_dev.sh'
 case ${1:-} in
 -h | --help)
   echo "$usage"
-  echo 'Prepare native build tools, Rust, Python, Node.js, the WASI SDK and Podman.'
+  echo 'Prepare native build tools, Rust, Python, Node.js and npm, the WASI SDK and Podman.'
   exit 0
   ;;
 esac
@@ -19,6 +19,7 @@ scripts_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 dev_root=${XDG_DATA_HOME:-$HOME/.local/share}/mirrorneuron/dev
 user_bin=${XDG_BIN_HOME:-$HOME/.local/bin}
 cargo_bin=${CARGO_HOME:-$HOME/.cargo}/bin
+caller_path=$PATH
 export PATH="$cargo_bin:$user_bin:$PATH"
 
 fail() {
@@ -145,12 +146,29 @@ node_ready() {
     npm --version >/dev/null 2>&1
 }
 
+expose_node_tools() {
+  local node_dir=$1 tool target
+  for tool in node nodejs npm npx; do
+    target="$node_dir/bin/$tool"
+    if [[ $tool == nodejs ]]; then target="$node_dir/bin/node"; fi
+    if [[ -x $target && ! -e $user_bin/$tool && ! -L $user_bin/$tool ]]; then
+      ln -s "$target" "$user_bin/$tool"
+    fi
+  done
+}
+
 prepare_node() {
   echo '==> Preparing Node.js and npm'
   local node_dir="$dev_root/node24" platform archive digest actual name
-  export PATH="$node_dir/bin:$PATH"
+  if [[ -e $node_dir || -L $node_dir ]]; then
+    export PATH="$node_dir/bin:$PATH"
+    if [[ ! -x $node_dir/bin/node || ! -x $node_dir/bin/npm ]] || ! node_ready; then
+      fail "The cached Node.js installation at $node_dir is unusable. Move it aside and rerun."
+    fi
+    expose_node_tools "$node_dir"
+    return
+  fi
   if node_ready; then return; fi
-  [[ ! -e $node_dir ]] || fail "The cached Node.js installation at $node_dir is unusable. Move it aside and rerun."
   case "$(uname -s)/$(uname -m)" in
   Linux/x86_64) platform=linux-x64 ;;
   Linux/aarch64 | Linux/arm64) platform=linux-arm64 ;;
@@ -179,12 +197,15 @@ prepare_node() {
   PATH="$stage/$name/bin:$PATH" node_ready || fail 'The downloaded Node.js and npm cannot run on this host.'
   mv "$stage/$name" "$stage/node24"
   mv -n "$stage/node24" "$dev_root/" || [[ -d $node_dir ]]
+  export PATH="$node_dir/bin:$PATH"
   node_ready || fail 'Node.js or npm is unavailable after installation.'
+  expose_node_tools "$node_dir"
 }
 
 echo '==> Checking host build dependencies'
 prepare_native_tools
 mkdir -p "$dev_root" "$user_bin"
+dev_root=$(cd "$dev_root" && pwd -P)
 stage=$(mktemp -d "$dev_root/.prepare.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
@@ -196,4 +217,7 @@ echo "✓ Node.js $(node --version), npm $(npm --version)"
 sdk=$("$scripts_dir/dev/prepare-dev-toolchain.sh")
 echo "✓ WASI SDK: $sdk"
 echo '✓ Developer host is ready.'
+if [[ -x $dev_root/node24/bin/node ]] && ! PATH="$caller_path" node_ready; then
+  printf "For Node.js and npm in this shell, run: export PATH=%q:\"\$PATH\"\n" "$dev_root/node24/bin"
+fi
 echo 'Next: run ./install_dev.sh from the mn-deploy checkout.'

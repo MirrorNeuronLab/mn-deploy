@@ -109,7 +109,10 @@ cp "$HOME/payload" "$2"''',
     assert (tmp_path / "urls").read_text().splitlines() == [url, url]
 
 
-def test_full_host_preparation_installs_missing_tools_and_reuses_them(tmp_path):
+@pytest.mark.parametrize("existing_node", ["missing", "unsupported", "missing-npm"])
+def test_full_host_preparation_installs_missing_tools_and_reuses_them(
+    tmp_path, existing_node
+):
     scripts = tmp_path / "scripts"
     (scripts / "dev").mkdir(parents=True)
     script = scripts / PREPARE_HOST.name
@@ -133,6 +136,7 @@ def test_full_host_preparation_installs_missing_tools_and_reuses_them(tmp_path):
         "mkdir",
         "mktemp",
         "cp",
+        "ln",
         "mv",
         "rm",
         "tar",
@@ -152,7 +156,10 @@ def test_full_host_preparation_installs_missing_tools_and_reuses_them(tmp_path):
     )
     executable(tools / "id", "echo 0")
     executable(tools / "git", "exit 0")
-    executable(tools / "node", "exit 1")  # An unsupported system Node.js.
+    if existing_node == "unsupported":
+        executable(tools / "node", "exit 1")
+    elif existing_node == "missing-npm":
+        executable(tools / "node", "exit 0")
     executable(
         tools / "apt-get",
         """echo "apt-get $*" >> "$HOME/calls"
@@ -202,6 +209,7 @@ cp "$HOME/fixtures/$file" "$2"''',
     node_bin.mkdir(parents=True)
     executable(node_bin / "node", 'if [ "$1" = --version ]; then echo v24.24.0; fi')
     executable(node_bin / "npm", "echo 11.0.0")
+    executable(node_bin / "npx", "echo 11.0.0")
     archive = fixtures / "node.tar.gz"
     with tarfile.open(archive, "w:gz") as payload:
         payload.add(node_bin.parent, arcname=name)
@@ -236,9 +244,26 @@ cp "$HOME/fixtures/$file" "$2"''',
     result = prepare()
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Developer host is ready" in result.stdout
+    assert "For Node.js and npm in this shell, run: export PATH=" in result.stdout
     assert node.is_file()
     assert (tmp_path / "cargo/bin/cargo").exists()
-    assert (tmp_path / ".local/bin/python3.12").exists()
+    user_bin = tmp_path / ".local/bin"
+    assert (user_bin / "python3.12").exists()
+    for tool, version in (
+        ("node", "v24.24.0"),
+        ("nodejs", "v24.24.0"),
+        ("npm", "11.0.0"),
+        ("npx", "11.0.0"),
+    ):
+        command = subprocess.run(
+            [tool, "--version"],
+            env={**env, "PATH": f"{user_bin}:{tools}"},
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        assert command.stdout.strip() == version
     calls = (tmp_path / "calls").read_text().splitlines()
     assert any(
         call.startswith("apt-get install") and "build-essential" in call
@@ -247,6 +272,12 @@ cp "$HOME/fixtures/$file" "$2"''',
     assert calls.count("https://sh.rustup.rs") == 1
     assert calls.count("https://astral.sh/uv/install.sh") == 1
 
+    # Hosts prepared by earlier versions only have the cached Node distribution.
+    (user_bin / "npm").unlink()
+    (user_bin / "npx").unlink()
+    executable(user_bin / "npx", "echo existing tool")
     result = prepare()
     assert result.returncode == 0, result.stdout + result.stderr
     assert (tmp_path / "calls").read_text().splitlines() == [*calls, "WASI"]
+    assert (user_bin / "npm").resolve() == node.parent / "npm"
+    assert (user_bin / "npx").read_text() == "#!/bin/sh\necho existing tool\n"

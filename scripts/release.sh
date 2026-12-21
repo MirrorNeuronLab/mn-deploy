@@ -23,6 +23,7 @@ CURRENT_PHASE=""
 PLAN="Y"
 APPLY_SEEN="N"
 PLAN_SEEN="N"
+PUBLISH_SCRIPTS="N"
 
 REPOSITORIES=(
   mn-api
@@ -40,7 +41,7 @@ REPOSITORIES=(
 
 usage() {
   cat <<'EOF'
-Usage: scripts/release.sh all [-v MAJOR.MINOR.PATCH] [--plan | --apply] [--resume-from PHASE]
+Usage: scripts/release.sh all [-v MAJOR.MINOR.PATCH] [--plan | --apply] [--publish-scripts] [--resume-from PHASE]
 
 Preview or publish the complete multi-repository release. The preview uses local
 tags and committed sources; publishing verifies artifacts before pushing tags.
@@ -50,19 +51,18 @@ Options:
       --auto             Choose the next patch if source changed (default).
       --plan             Preview without writes or publishing (default).
       --apply            Publish the release.
+      --publish-scripts  Publish install.sh and uninstall.sh to the public website after release (requires --apply).
       --resume-from PHASE  Resume a prepared release; requires -v and --apply.
   -h, --help             Show this help.
 
 Examples:
   scripts/release.sh all --plan
   scripts/release.sh all -v 1.2.30 --apply
+  scripts/release.sh all --apply --publish-scripts
   scripts/release.sh all -v 1.2.30 --apply --resume-from web-ui
 
 Phases: prepare, computer-use, python, clients, sdk, motifs, skills-wasm,
-web-ui, membrane, core, tags, finalize.
-
-To publish public installer scripts, use the separate changed-release workflow:
-  scripts/release.sh changed --apply --publish-scripts
+web-ui, membrane, core, tags, finalize, publish-scripts.
 
 See HOW_TO_RELEASE.md for prerequisites, artifacts, and recovery instructions.
 EOF
@@ -196,6 +196,7 @@ phase_rank() {
   core) printf '9' ;;
   tags) printf '10' ;;
   finalize) printf '11' ;;
+  publish-scripts) printf '12' ;;
   *) die "Unknown release phase: $1" ;;
   esac
 }
@@ -206,6 +207,8 @@ should_run_phase() {
 
 report_resume_command() {
   local status=$?
+  local publish_option=""
+  if [[ "$PUBLISH_SCRIPTS" == Y ]]; then publish_option=" --publish-scripts"; fi
   if [[ "$status" -eq 65 && "$CURRENT_PHASE" == "python" ]]; then
     printf 'Next: prepare a new aggregate version with %s all --plan, then release it without --resume-from.\n' "$0" >&2
     return
@@ -230,13 +233,13 @@ report_resume_command() {
         fi
       done
       if [[ "$prepared" == Y ]]; then
-        printf 'Next: the release is already prepared; run: %s all -v %s --apply --resume-from computer-use\n' \
-          "$0" "$VERSION" >&2
+        printf 'Next: the release is already prepared; run: %s all -v %s --apply --resume-from computer-use%s\n' \
+          "$0" "$VERSION" "$publish_option" >&2
         return
       fi
     fi
-    printf 'Next: fix the error, then run: %s all -v %s --apply --resume-from %s\n' \
-      "$0" "$VERSION" "$CURRENT_PHASE" >&2
+    printf 'Next: fix the error, then run: %s all -v %s --apply --resume-from %s%s\n' \
+      "$0" "$VERSION" "$CURRENT_PHASE" "$publish_option" >&2
   fi
 }
 trap report_resume_command EXIT
@@ -557,13 +560,14 @@ Commands:
 Examples:
   scripts/release.sh all --plan
   scripts/release.sh all --apply
+  scripts/release.sh all --apply --publish-scripts
   scripts/release.sh changed --plan
   scripts/release.sh changed --apply --only python web-ui
   scripts/release.sh changed --apply --publish-scripts
   scripts/release.sh check-runtime --two-runtimes
 
 Both release commands default to a read-only plan; --apply publishes.
-The --publish-scripts option publishes the installers through changed --apply.
+The --publish-scripts option publishes the installers with all or changed --apply.
 Run scripts/release.sh COMMAND --help for command-specific options.
 See HOW_TO_RELEASE.md for the full release guide.
 EOF
@@ -613,6 +617,7 @@ while [[ "$#" -gt 0 ]]; do
   --auto) VERSION="" ;;
   --plan) PLAN="Y" PLAN_SEEN="Y" ;;
   --apply) PLAN="N" APPLY_SEEN="Y" ;;
+  --publish-scripts) PUBLISH_SCRIPTS="Y" ;;
   -h | --help)
     usage
     exit 0
@@ -625,6 +630,8 @@ while [[ "$#" -gt 0 ]]; do
 done
 [[ "$PLAN_SEEN" == "N" || "$APPLY_SEEN" == "N" ]] || die "--plan and --apply are mutually exclusive."
 [[ -z "$RESUME_FROM" || "$PLAN" == "N" ]] || die "--resume-from publishes; add --apply."
+[[ "$PUBLISH_SCRIPTS" == N || "$PLAN" == N ]] || die "--publish-scripts requires --apply."
+[[ "$RESUME_FROM" != publish-scripts || "$PUBLISH_SCRIPTS" == Y ]] || die "--resume-from publish-scripts requires --publish-scripts."
 
 if [[ "$PLAN" == "Y" ]]; then
   select_python_plan_environment
@@ -694,12 +701,18 @@ fi
 
 if [[ "$RESUME_FROM" == "prepare" ]]; then
   check_workspace
+  if [[ "$PUBLISH_SCRIPTS" == Y ]]; then
+    "$PUBLISH_PYTHON" "${SCRIPT_DIR}/lib/publish-release-scripts.py" prepare "$TAG"
+  fi
   bash "${SCRIPT_DIR}/release/check-runtime.sh" --two-runtimes
   CURRENT_PHASE="prepare"
   prepare_release_metadata
   create_release_tags
-else
+elif [[ "$RESUME_FROM" != publish-scripts ]]; then
   check_resume_workspace
+  if [[ "$PUBLISH_SCRIPTS" == Y ]]; then
+    "$PUBLISH_PYTHON" "${SCRIPT_DIR}/lib/publish-release-scripts.py" prepare "$TAG"
+  fi
   MN_RELEASE_INDEX_FILE="${DEPLOY_DIR}/package-index/python-packages.toml" bash "${SCRIPT_DIR}/release/check-runtime.sh" --two-runtimes
 fi
 
@@ -715,6 +728,10 @@ fi
 if should_run_phase finalize; then
   CURRENT_PHASE="finalize"
   update_post_release_pins
+fi
+if [[ "$PUBLISH_SCRIPTS" == Y ]]; then
+  CURRENT_PHASE="publish-scripts"
+  "$PUBLISH_PYTHON" "${SCRIPT_DIR}/lib/publish-release-scripts.py" publish "$TAG"
 fi
 
 CURRENT_PHASE=""
