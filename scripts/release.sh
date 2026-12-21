@@ -42,35 +42,29 @@ usage() {
   cat <<'EOF'
 Usage: scripts/release.sh all [-v MAJOR.MINOR.PATCH] [--plan | --apply] [--resume-from PHASE]
 
-Omit -v (or use --auto) to choose the next unused patch when source changed.
-Python distributions advance independently when their tracked inputs change.
---plan (the default) is a read-only version preview; --apply publishes.
+Preview or publish the complete multi-repository release. The preview uses local
+tags and committed sources; publishing verifies artifacts before pushing tags.
 
-Create a complete multi-repository release:
-  1. verify all release worktrees are clean and synchronized with main;
-  2. update package versions and installer defaults, then snapshot support;
-  3. create local annotated release tags, then build, publish, and verify all
-     Wasm clients, the web UI proxy, mn-sdk binaries, mn-motifs, mn-skills-wasm,
-     notarized mirrorneuron-pc-use, Python, Web UI, Core, and Membrane artifacts
-     in Google Artifact Registry, verifying complete existing generic releases;
-  4. push prepared commits and tags only after GAR verification succeeds, without
-     consuming or waiting for GitHub release workflow artifacts;
-  5. update named blueprint pins and record the completed release.
+Options:
+  -v, --version VERSION  Set the aggregate MAJOR.MINOR.PATCH version.
+      --auto             Choose the next patch if source changed (default).
+      --plan             Preview without writes or publishing (default).
+      --apply            Publish the release.
+      --resume-from PHASE  Resume a prepared release; requires -v and --apply.
+  -h, --help             Show this help.
 
-Resume phases: prepare, computer-use, python, clients, sdk, motifs, skills-wasm,
-web-ui, membrane, core, tags, or finalize.
+Examples:
+  scripts/release.sh all --plan
+  scripts/release.sh all -v 1.2.30 --apply
+  scripts/release.sh all -v 1.2.30 --apply --resume-from web-ui
 
-For an update-only release that publishes just the changed components, each with
-its own version, use: scripts/release.sh changed [--plan | --apply].
-Resume only while the prepared package set remains compatible. An incompatible
-frozen package index requires a new aggregate release version.
+Phases: prepare, computer-use, python, clients, sdk, motifs, skills-wasm,
+web-ui, membrane, core, tags, finalize.
 
-Prerequisites: authenticated git and gcloud, npm, Podman (or Docker with Buildx via MN_CONTAINER_ENGINE=docker), uv (or a
-prepared MN_PUBLISH_PYTHON), and publishing authority for the configured GAR
-Python, npm, Docker, and public mirrorneuron-binaries generic repositories.
-Native app verification requires macOS and Xcode Command Line Tools; new builds
-also require Developer ID signing and Apple notarization credentials
-(MN_NOTARY_KEYCHAIN_PROFILE or KEY/KEY_ID/ISSUER).
+To publish public installer scripts, use the separate changed-release workflow:
+  scripts/release.sh changed --apply --publish-scripts
+
+See HOW_TO_RELEASE.md for prerequisites, artifacts, and recovery instructions.
 EOF
 }
 
@@ -555,11 +549,23 @@ release_usage() {
   cat <<'EOF'
 Usage: scripts/release.sh COMMAND [OPTIONS]
 
-  all            Release the complete tagged set: --plan (default) previews, --apply publishes.
-  changed        Preview changed components (--plan); --apply publishes them.
-  check-runtime  Run the offline release checks or pass --two-runtimes for acceptance.
+Commands:
+  all            Preview or publish the complete tagged release.
+  changed        Preview or publish only changed components.
+  check-runtime  Run release checks; --two-runtimes runs acceptance checks.
 
-Run a command with --help for its options.
+Examples:
+  scripts/release.sh all --plan
+  scripts/release.sh all --apply
+  scripts/release.sh changed --plan
+  scripts/release.sh changed --apply --only python web-ui
+  scripts/release.sh changed --apply --publish-scripts
+  scripts/release.sh check-runtime --two-runtimes
+
+Both release commands default to a read-only plan; --apply publishes.
+The --publish-scripts option publishes the installers through changed --apply.
+Run scripts/release.sh COMMAND --help for command-specific options.
+See HOW_TO_RELEASE.md for the full release guide.
 EOF
 }
 

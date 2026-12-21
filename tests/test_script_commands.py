@@ -75,6 +75,18 @@ def test_release_all_rejects_publishing_flags_without_apply(args, message, tmp_p
 def test_release_all_help_documents_apply(tmp_path):
     result = run(tmp_path, SCRIPTS / "release.sh", "all", "--help")
     assert "[--plan | --apply]" in result.stdout
+    for option in ("--version", "--auto", "--plan", "--apply", "--resume-from"):
+        assert option in result.stdout
+    assert "changed --apply --publish-scripts" in result.stdout
+
+
+def test_release_help_shows_commands_and_installer_publication(tmp_path):
+    result = run(tmp_path, SCRIPTS / "release.sh", "--help")
+    assert result.returncode == 0
+    for command in ("all --plan", "all --apply", "changed --plan", "check-runtime"):
+        assert command in result.stdout
+    assert "changed --apply --publish-scripts" in result.stdout
+    assert not list(tmp_path.iterdir())
 
 
 def test_membrane_podman_publisher_defaults_to_a_dry_run(tmp_path):
