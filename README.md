@@ -851,6 +851,10 @@ invocation using the Podman build cache. Subsequent runtime/blueprint startup
 does not build images. Missing source and `--build-membrane --no-context-engine`
 fail before installation; a failed build stops installation. No image is published.
 
+If the default Debian package mirror is unreachable, set `MN_DEBIAN_MIRROR`
+to the URL of a mirror that serves both `/debian` and `/debian-security`.
+The developer installer passes it to the Core and locally built Membrane images.
+
 Source installs keep Cargo output under `$MN_HOME/cache` (clients, SDK and Linux
 worker CLI) and use the Podman layer cache for images, so a reinstall compiles
 only what changed. Local source changes are always compiled, with or without

@@ -483,6 +483,9 @@ Missing source and `--build-membrane --no-context-engine` fail before installati
 a failed build stops installation without selecting an older image. No image is
 published and no memory migration is performed.
 
+`MN_DEBIAN_MIRROR` overrides the Debian mirror for Core and local Membrane
+source image builds. The mirror must serve `/debian` and `/debian-security`.
+
 Source installs keep Cargo output under `$MN_HOME/cache` (clients, SDK and Linux
 worker CLI) and use the Podman layer cache for images, so a reinstall compiles
 only what changed. Local source changes are always compiled, with or without

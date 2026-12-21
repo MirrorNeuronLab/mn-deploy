@@ -33,8 +33,9 @@ def function(name):
         ("remote", "2048", 0, 0, False),
     ],
 )
+@pytest.mark.parametrize("mirror", ["", "https://mirror.example"])
 def test_local_image_build_memory(
-    tmp_path, connection, memory, setup_status, build_status, uses_swap
+    tmp_path, connection, memory, setup_status, build_status, uses_swap, mirror
 ):
     script = r"""
 uname() { echo Darwin; }
@@ -56,7 +57,7 @@ podman() {
   esac
 }
 mn_build_with_registry_auth() {
-  echo "build <$1>"
+  printf 'build <%s>\n' "$@"
   return "$TEST_BUILD"
 }
 mn_build_runtime_image 'source path'
@@ -68,6 +69,7 @@ mn_build_runtime_image 'source path'
             "TMPDIR": str(tmp_path),
             "CONTAINER_HOST": "",
             "CONTAINER_CONNECTION": connection,
+            "MN_DEBIAN_MIRROR": mirror,
             "TEST_MEMORY": memory,
             "TEST_SETUP": str(setup_status),
             "TEST_BUILD": str(build_status),
@@ -78,6 +80,11 @@ mn_build_runtime_image 'source path'
     )
     assert result.returncode == (setup_status or build_status), result.stderr
     assert ("build <source path>" in result.stdout) == (setup_status == 0)
+    assert ("build <--build-arg>" in result.stdout) == (
+        bool(mirror) and setup_status == 0
+    )
+    if mirror and setup_status == 0:
+        assert f"build <DEBIAN_MIRROR={mirror}>" in result.stdout
     assert ("setup" in result.stderr) == uses_swap
     assert ("released" in result.stderr) == (uses_swap and setup_status == 0)
     assert list(tmp_path.iterdir()) == []

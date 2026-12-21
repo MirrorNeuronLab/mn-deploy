@@ -31,6 +31,7 @@ Usage: ./install_dev.sh [--mode local|github] [options]
   -v, --verbose      Show build details.
 
 Run scripts/prepare_dev.sh to prepare the host build tools ahead of installation.
+Set MN_DEBIAN_MIRROR to override the Debian package mirror for source image builds.
 EOF
 }
 
@@ -299,6 +300,9 @@ function mn_report_podman_failure() {
 function mn_build_runtime_image() (
   local machine="" memory reply guest
   if [ "${MN_REBUILD:-N}" = Y ]; then set -- --no-cache "$@"; fi
+  if [ -n "${MN_DEBIAN_MIRROR:-}" ]; then
+    set -- --build-arg "DEBIAN_MIRROR=$MN_DEBIAN_MIRROR" "$@"
+  fi
   if [ "$(uname -s)" = Darwin ] && [ -z "${CONTAINER_HOST:-}" ]; then
     machine="$(podman system connection list --format '{{.Default}} {{.IsMachine}} {{.Name}} {{.URI}}' 2>/dev/null |
       awk -v selected="${CONTAINER_CONNECTION:-}" '
@@ -953,6 +957,7 @@ Options:
   MN_MOTIFS_REPO=OWNER/REPO     Motif catalog repo. Default: MirrorNeuronLab/mn-motifs.
   MN_MOTIFS_GIT_URL=URL         Full motif catalog Git URL override.
   MN_MOTIFS_REF=REF             Motif catalog ref. Default: --version or repo default branch.
+  MN_DEBIAN_MIRROR=URL          Override the Debian mirror for Core source image builds.
   --python PATH                 Same as MN_PYTHON. Must match Python ${MN_MANAGED_PYTHON_VERSION}.x.
   --no-managed-python           Do not use uv to install a private Python runtime.
   MN_HOME=/path                 Override the runtime state directory. Defaults to ${HOME}/.mn.
@@ -1991,6 +1996,7 @@ Options:
   MN_PYTHON=/path       Use a specific Python ${MN_MANAGED_PYTHON_VERSION}.x interpreter.
   MN_HOME=/path         Override the runtime state directory. Defaults to ${HOME}/.mn.
   MN_MOTIFS_ROOT=/path  Override the local mn-motifs catalog. Defaults to ${WORKSPACE_DIR}/mn-motifs.
+  MN_DEBIAN_MIRROR=URL  Override the Debian mirror for Core and local Membrane image builds.
   MN_MANAGED_PYTHON=0   Disable uv-managed private Python fallback.
   MN_BUILD_REGISTRY_AUTH=Y
                         Use your registry credentials for source image builds
