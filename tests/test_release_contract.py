@@ -31,7 +31,9 @@ stager = module("stage-python-sources.py")
 
 
 @pytest.mark.parametrize("publish_scripts", ["N", "Y"])
-def test_prepared_release_failure_recommends_publishing_phase(tmp_path, publish_scripts):
+def test_prepared_release_failure_recommends_publishing_phase(
+    tmp_path, publish_scripts
+):
     repo = repository(tmp_path, "mn-deploy")
     (repo / "install.sh").write_text("prepared\n")
     commit(repo)
@@ -360,16 +362,33 @@ def test_aggregate_installer_publication_resumes_from_the_pushed_tag(tmp_path):
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     prepared = subprocess.run(
-        [sys.executable, deploy / "scripts/lib/publish-release-scripts.py", "prepare", tag],
-        env=env, capture_output=True, text=True,
+        [
+            sys.executable,
+            deploy / "scripts/lib/publish-release-scripts.py",
+            "prepare",
+            tag,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
     )
     assert prepared.returncode == 0, prepared.stderr
 
     def resume():
         return subprocess.run(
-            [deploy / "scripts/release.sh", "all", "-v", tag[1:], "--apply",
-             "--publish-scripts", "--resume-from", "publish-scripts"],
-            env=env, capture_output=True, text=True,
+            [
+                deploy / "scripts/release.sh",
+                "all",
+                "-v",
+                tag[1:],
+                "--apply",
+                "--publish-scripts",
+                "--resume-from",
+                "publish-scripts",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
         )
 
     unpushed = resume()
@@ -401,7 +420,9 @@ def test_aggregate_installer_publication_resumes_from_the_pushed_tag(tmp_path):
     assert succeeded.returncode == 0, succeeded.stderr
     assert git(remotes[website], "rev-parse", "main") == published_commit
     for name in scripts:
-        assert git(remotes[website], "show", f"main:public/{name}") == f"released {name}"
+        assert (
+            git(remotes[website], "show", f"main:public/{name}") == f"released {name}"
+        )
         assert (website / "public" / name).stat().st_mode & 0o111
     assert git(website, "diff", "--cached", "--name-only") == "unrelated.txt"
 

@@ -81,7 +81,14 @@ def test_release_all_rejects_publishing_flags_without_apply(args, message, tmp_p
 def test_release_all_help_documents_apply(tmp_path):
     result = run(tmp_path, SCRIPTS / "release.sh", "all", "--help")
     assert "[--plan | --apply]" in result.stdout
-    for option in ("--version", "--auto", "--plan", "--apply", "--resume-from", "--publish-scripts"):
+    for option in (
+        "--version",
+        "--auto",
+        "--plan",
+        "--apply",
+        "--resume-from",
+        "--publish-scripts",
+    ):
         assert option in result.stdout
     assert "all --apply --publish-scripts" in result.stdout
 
