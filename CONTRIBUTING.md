@@ -5,14 +5,24 @@
 From this repository root, install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run:
 
 ```bash
-uvx --from pre-commit==4.5.1 pre-commit validate-config
-uvx --from pre-commit==4.5.1 pre-commit install --hook-type pre-push --install-hooks
+uv tool install 'pre-commit==4.5.1'
+uv tool update-shell
 ```
 
-This installs the pinned pre-commit runner and isolated checker dependencies,
+Restart the shell if needed so the uv tool directory is on `PATH`, then run:
+
+```bash
+pre-commit validate-config
+pre-commit install --hook-type pre-push --install-hooks
+```
+
+This installs the pinned pre-commit runner as a persistent tool and isolated checker dependencies,
 and activates `.git/hooks/pre-push` for this checkout. Repeat after a fresh clone.
 Git does not activate hooks automatically from tracked files. Existing Git hooks
 are preserved by pre-commit's migration mode. No global Git settings are changed.
+If a previously installed hook reports `pre-commit` not found, its temporary
+`uvx` environment may have been removed. Install the tool and reinstall the hook
+using the commands above, then retry the push.
 
 Each push checks files changed by the outgoing commits, including new branches.
 Deletions need no checks. Checks inspect the working tree; commit or stash pending
