@@ -47,8 +47,12 @@ def test_changed_core_podman_uses_cross_builder_on_arm(
     source = (SCRIPTS.parent.parent / "MirrorNeuron/Dockerfile").read_text()
     (target / "Dockerfile").write_text(source)
     args = argparse.Namespace(
-        project="project", location="region", docker_repository="runtime",
-        update_latest=False, platforms=platforms, qemu=qemu,
+        project="project",
+        location="region",
+        docker_repository="runtime",
+        update_latest=False,
+        platforms=platforms,
+        qemu=qemu,
     )
     component = {"kind": "core", "repo": "MirrorNeuron", "version": "v1.2.3"}
     monkeypatch.setattr(repair.os, "uname", lambda: SimpleNamespace(machine=arch))
