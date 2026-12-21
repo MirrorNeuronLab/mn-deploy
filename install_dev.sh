@@ -209,6 +209,9 @@ function mn_dev_restore_sdk_install() {
 
 function mn_dev_commit_sdk_install() {
   trap mn_reset_release_lock EXIT
+  # Source runtimes use the developer's native interpreter. Replace the
+  # production-only entrypoints after the new native SDK is verified.
+  rm -f "$BIN_DIR/mn-runtime-host" "$BIN_DIR/mn-runtime-python" "$BIN_DIR/mn-runtime-container"
   rm -rf "$MN_DEV_SDK_BACKUP"
   MN_DEV_SDK_BACKUP=""
 }
@@ -1608,6 +1611,7 @@ EOF
   if [ "$EXISTING_INSTALL" = "Y" ]; then
     print_step "Preparing fresh install"
     mn_reconcile_native_resources_before_reinstall
+    if [ -x "$BIN_DIR/mn-runtime-host" ]; then "$BIN_DIR/mn-runtime" stop || return 1; fi
     mn_stop_runtime_containers_for_reinstall
     if [ "$INSTALL_CLI" != Y ]; then mn_remove_path_or_exit "$BIN_DIR/mn" "MirrorNeuron CLI executable"; fi
     if [ "$INSTALL_API" != Y ]; then mn_remove_path_or_exit "$BIN_DIR/mn-api" "MirrorNeuron API executable"; fi
@@ -2637,6 +2641,8 @@ EOF
   fi
 
   resolve_python_runtime
+
+  if [ -x "$BIN_DIR/mn-runtime-host" ]; then "$BIN_DIR/mn-runtime" stop || return 1; fi
 
   print_step "Preparing local install state"
   mkdir -p "$INSTALL_DIR" "$BIN_DIR" "$INSTALL_DIR/.pids" "$INSTALL_DIR/.logs"

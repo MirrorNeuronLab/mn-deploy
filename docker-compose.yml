@@ -144,6 +144,8 @@ services:
     networks:
       - runtime
 
+  # Source installs use this host-service proxy. The production mn-runtime
+  # Compose overlay replaces its command with the released Linux SDK service.
   mn-native-sdk-grpc:
     image: mirror-neuron-core:latest
     container_name: mirror-neuron-native-sdk-grpc

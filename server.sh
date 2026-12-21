@@ -12,6 +12,10 @@ if [ -f "$MN_INSTALL_HOME/install_metadata.json" ] && grep -Eq '"install_role"[[
   printf 'error: No runtime is installed in client mode. Connect with mn node add.\n' >&2
   exit 1
 fi
+if [ -x "$MN_INSTALL_HOME/bin/mn-runtime-host" ]; then
+  if [ "$#" -eq 0 ]; then set -- status; fi
+  exec "$MN_INSTALL_HOME/bin/mn-runtime" "$@"
+fi
 if [ -x "$MN_INSTALL_HOME/venv/bin/mn-runtime" ]; then
   if [ "$#" -eq 0 ]; then set -- status; fi
   exec "$MN_INSTALL_HOME/venv/bin/mn-runtime" "$@"

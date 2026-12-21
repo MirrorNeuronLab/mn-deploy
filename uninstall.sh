@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set +vx
 set -e
+if ! command -v podman >/dev/null 2>&1 && [ -d /opt/podman/bin ]; then export PATH="/opt/podman/bin:$PATH"; fi
 
 # Keep uninstaller output visible even when prompts are piped.
 exec 3>&1
@@ -201,8 +202,15 @@ VENV_DIR="${INSTALL_DIR}/venv"
 RUNTIME_COMPOSE_FILE="${INSTALL_DIR}/docker-compose.yml"
 RUNTIME_COMPOSE_ENV="${INSTALL_DIR}/docker-compose.env"
 PODMAN_CLEANUP_MACHINE=""
+CONTAINER_SDK=N
+if [ -f "$RUNTIME_COMPOSE_ENV" ] && grep -q '^MN_RUNTIME_SDK_IMAGE=.' "$RUNTIME_COMPOSE_ENV"; then
+  CONTAINER_SDK=Y
+fi
 
-if [ "$(uname -s)" = Linux ] && [ -x "$VENV_DIR/bin/python" ] &&
+if [ "$CONTAINER_SDK" = Y ] && [ "$(uname -s)" = Linux ]; then
+  print_step "Removing runtime boot service"
+  MN_HOME="$INSTALL_DIR" "$RUNTIME_BIN_DIR/mn-runtime" boot-service --remove
+elif [ "$(uname -s)" = Linux ] && [ -x "$VENV_DIR/bin/python" ] &&
   "$VENV_DIR/bin/python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
   print_step "Removing runtime boot service"
   "$VENV_DIR/bin/python" -m mn_sdk.host.boot_service --remove "$INSTALL_DIR"
@@ -232,6 +240,10 @@ case "$(printf '%s' "$DOCKER_NETWORK_EXTERNAL_VALUE" | tr '[:upper:]' '[:lower:]
 esac
 
 function runtime_compose_down() {
+  if [ "$CONTAINER_SDK" = Y ]; then
+    MN_HOME="$INSTALL_DIR" "$RUNTIME_BIN_DIR/mn-runtime" compose -- down --remove-orphans --volumes --rmi local
+    return
+  fi
   local -a args=(--project-name "$COMPOSE_PROJECT_NAME" -f "$RUNTIME_COMPOSE_FILE")
   if [ -f "$RUNTIME_COMPOSE_ENV" ]; then
     args+=(--env-file "$RUNTIME_COMPOSE_ENV")
@@ -506,6 +518,13 @@ function remove_docker_runtime_project() {
 
   print_step "Checking Podman runtime"
   mn_ensure_podman_for_uninstall || return 1
+  if [ "$CONTAINER_SDK" = Y ]; then
+    if compgen -G "$INSTALL_DIR/models/llama.cpp/*/server.json" >/dev/null &&
+      [ "$(podman container inspect --format '{{.State.Running}}' mirror-neuron-native-sdk-grpc 2>/dev/null || true)" = true ]; then
+      MN_HOME="$INSTALL_DIR" "$RUNTIME_BIN_DIR/mn-runtime-python" -m mn_sdk.models.native_llama stop-all || return 1
+    fi
+    MN_HOME="$INSTALL_DIR" "$RUNTIME_BIN_DIR/mn-runtime" stop || return 1
+  fi
   if [ "$(uname -s)" = Darwin ] && [ -z "${CONTAINER_HOST:-}" ]; then
     PODMAN_CLEANUP_MACHINE="$(mn_podman_connection_machine 2>/dev/null)" || PODMAN_CLEANUP_MACHINE=""
   fi
@@ -551,7 +570,7 @@ else
   print_warning "Podman not installed, skipping container, volume, and network cleanup."
 fi
 
-if compgen -G "$INSTALL_DIR/models/llama.cpp/*/server.json" >/dev/null; then
+if [ "$CONTAINER_SDK" != Y ] && compgen -G "$INSTALL_DIR/models/llama.cpp/*/server.json" >/dev/null; then
   print_step "Stopping native llama.cpp model servers"
   if ! MN_HOME="$INSTALL_DIR" "$VENV_DIR/bin/python" -m mn_sdk.models.native_llama stop-all; then
     print_error "Could not verify or stop the native model servers in $INSTALL_DIR."

@@ -172,8 +172,12 @@ The base runtime uses the Podman engine for Core and its infrastructure.
 Python 3.12 is the standard runtime minor version across native services,
 HostLocal workers, Python containers, SDK components, agents, and skills.
 Python distributions require `>=3.12`; contributor selectors and CI use 3.12.
-The installer selects exactly `MN_MANAGED_PYTHON_VERSION` (default `3.12`) and
-retains explicit interpreter and uv-managed provisioning options. It resolves
+Binary installs use Python 3.12 and Git from the selected released Core image
+to prepare and execute the Linux SDK service. A binary runtime requires only
+Podman on the host; the client role uses its managed Wasmtime executable.
+Host lifecycle and connectivity remain under the released Rust `mn-runtime`
+command. Source installs select exactly `MN_MANAGED_PYTHON_VERSION` (default `3.12`) and
+retain explicit interpreter and uv-managed provisioning options. They resolve
 the executable's base interpreter and symlinks before moving or deleting an
 existing virtual environment. A base interpreter inside the replacement
 directory is rejected before replacement.
@@ -311,9 +315,11 @@ Membrane native workspace. Those source revisions are verified and staged togeth
 The Web UI proxy has an independent installer pin, retained when client publication
 explicitly skips that artifact.
 
-Binary runtime installs prepare and verify native downloads, catalog and Python
-dependency wheels before stopping owned host services. Activation backs up the
-previous venv and generated configuration. A failed replacement restores those
+Binary runtime installs prepare and verify the host lifecycle binary, Linux SDK,
+catalog and Python dependency wheels inside the pinned Core image before stopping
+owned services. The Linux SDK environment is built at its final path inside a
+versioned `runtime-releases` generation. Activation backs up the previous venv
+link and generated configuration. A failed replacement restores those
 files and attempts to restart a previously ready runtime. Fresh clients remain
 available if Podman/preflight fails. User data and job-owned workers are preserved.
 Activation reconciles confirmed native-resource orphans while the current Core
@@ -551,10 +557,12 @@ runtime capability.
 
 ## GPU model serving
 
-The SDK prepares each catalog GGUF model with native llama.cpp on the owner.
+The native source SDK prepares each catalog GGUF model with native llama.cpp on the owner.
 macOS selects Metal and Linux selects CUDA or Vulkan. The host stores weights
 and starts a dedicated authenticated server on first use. The LiteLLM gateway
 runs in Podman and reaches each native model through the host gateway.
+The containerized production SDK detects and uses its execution environment's
+hardware. Native Mac model and desktop access requires a separate host integration.
 Legacy model and worker identifiers remain accepted by the SDK and Core.
 
 ## Federated live Web UI routing

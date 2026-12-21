@@ -311,6 +311,7 @@ OtterDesk Installer
 Usage: ./$MN_INSTALL_SCRIPT_NAME [options]
 
 Install the client and a local Podman runtime from released packages, or select either part.
+The client uses Wasmtime. The runtime uses Podman with Python and Git inside its containers.
 Component choices use defaults. sudo can prompt in a terminal to install Podman.
 
 Common options:
@@ -376,7 +377,7 @@ function mn_install_podman_cli() {
   print_step "Installing the Podman CLI"
   case "$(uname -s)" in
   Darwin)
-    if command -v brew >/dev/null 2>&1; then
+    if [ "${MN_INSTALL_MODE:-}" != binary ] && command -v brew >/dev/null 2>&1; then
       # Newer Homebrew asks by default; older versions use HOMEBREW_ASK to opt in.
       HOMEBREW_NO_ASK=1 HOMEBREW_ASK="" brew install --formula podman
       return
@@ -1128,15 +1129,16 @@ function mn_print_cli_verification_prompt() {
 # The runtime owns interface selection. Report its advertised endpoint only
 # after checking that Podman published Core on the same interface and port.
 function mn_runtime_endpoint() {
-  "$1" - "$2" <<'PY_ENDPOINT'
+  local publication
+  publication="$(podman port mirror-neuron-core 50051/tcp)" || return 1
+  "$1" - "$2" "$publication" <<'PY_ENDPOINT'
 from ipaddress import ip_address
 from pathlib import Path
 import shlex
-import subprocess
 import sys
 
-from mn_sdk_shared.config.loaders import read_env_file
-from mn_sdk_shared.runtime.connection import DEFAULT_PORT, normalize_target, read_object
+from mn_sdk.contracts.config.loaders import read_env_file
+from mn_sdk.contracts.runtime.connection import DEFAULT_PORT, normalize_target, read_object
 
 home = Path(sys.argv[1])
 settings = read_env_file(home / "docker-compose.env")
@@ -1158,9 +1160,7 @@ if name in ("", "localhost", "localhost.localdomain") or name.endswith(".localho
     raise SystemExit(3 if bind else 2)
 interface = ip_address(bind.strip("[]")) if bind else address
 port = int(settings.get("MN_GRPC_ADVERTISE_PORT") or grpc["port"])
-publication = subprocess.check_output(
-    ["podman", "port", "mirror-neuron-core", "50051/tcp"], text=True, timeout=5,
-)
+publication = sys.argv[2]
 for line in publication.splitlines():
     value, _, number = line.strip().rpartition(":")
     try:
@@ -1194,7 +1194,9 @@ PY_ENDPOINT
 
 function mn_verify_runtime_listener() {
   local status=0
-  MN_INSTALL_CONNECT_COMMAND="$(mn_runtime_endpoint "$VENV_DIR/bin/python" "$INSTALL_DIR" 2>/dev/null)" || status=$?
+  local interpreter="$VENV_DIR/bin/python"
+  if [ "${MN_INSTALL_MODE:-}" = binary ]; then interpreter=mn_binary_python; fi
+  MN_INSTALL_CONNECT_COMMAND="$(mn_runtime_endpoint "$interpreter" "$INSTALL_DIR" 2>/dev/null)" || status=$?
   case "$status" in
   0) ;;
   2) print_warning "No LAN endpoint advertised. This runtime is available locally." ;;
@@ -1424,11 +1426,14 @@ function mn_run_runtime_start_command() {
 }
 
 function mn_wac_matches() {
-  [ -f "$1" ] && "$VENV_DIR/bin/python" -c '
-import hashlib, sys
-with open(sys.argv[1], "rb") as binary:
-    sys.exit(hashlib.file_digest(binary, "sha256").hexdigest() != sys.argv[2])
-' "$1" "$2"
+  local checksum
+  [ -f "$1" ] || return 1
+  if command -v shasum >/dev/null 2>&1; then
+    checksum="$(shasum -a 256 "$1")" || return 1
+  else
+    checksum="$(sha256sum "$1")" || return 1
+  fi
+  [ "${checksum%% *}" = "$2" ]
 }
 
 function mn_install_wac() (
@@ -1653,6 +1658,153 @@ function mn_install_released_sdk() (
   mn_install_sdk_environment "$wheel" "$stage/mn-motifs" "" "$context"
 )
 
+# Use the same released Linux base as Core. SDK environments are built at their
+# final absolute locations so pip's generated entrypoints remain valid after
+# activation, including in the Podman machine on macOS.
+function mn_container_command() {
+  local home=$1 image=$2 socket
+  shift 2
+  socket="$(mn_resolve_podman_socket)" || return 1
+  podman run --rm --pull=never --interactive --security-opt label=disable \
+    --volume "$home:$home:rw" --workdir "$home" \
+    --user "${MN_SYNCTHING_UID:-0}:${MN_SYNCTHING_GID:-0}" \
+    --volume "$socket:/run/podman/podman.sock" \
+    --env "MN_HOME=$home" --env "HOME=$home" --env "PODMAN_HOST_SOCKET=$socket" \
+    --env CONTAINER_HOST=unix:///run/podman/podman.sock \
+    --env MN_PIP_INDEX_URL --env MN_PIP_EXTRA_INDEX_URL --env MN_GAR_PROJECT \
+    --env MN_GAR_LOCATION --env MN_GAR_REPOSITORY --env MN_GENERIC_GAR_REPOSITORY \
+    --env MN_SDK_GAR_REPOSITORY --env MN_WAC_VERSION --env PIP_CACHE_DIR \
+    --env MN_DEFAULT_CORE_GAR_PROJECT --env MN_DEFAULT_CORE_GAR_LOCATION \
+    --entrypoint /bin/bash "$image" -c '
+      export PATH="$MN_HOME/sandbox-plugins/bin:$PATH"
+      exec "$@"
+    ' bash "$@"
+}
+
+function mn_prepare_container_sdk() (
+  set -e
+  local image=$1 generation=$2 stage=$3 target
+  target="$(mn_client_target)" || exit 1
+  mkdir -p "$stage" "$generation" || exit 1
+  mn_sdk_release_file "mn-runtime-$target" "$stage/mn-runtime-host" "$SDK_INSTALL_VERSION" || exit 1
+  chmod 755 "$stage/mn-runtime-host"
+  "$stage/mn-runtime-host" --version >/dev/null || exit 1
+  if ! "$stage/mn-runtime-host" prepare --help | grep -q -- '--container-sdk'; then
+    print_error "SDK $SDK_INSTALL_VERSION does not support the Podman runtime. Select the matching released SDK version."
+    exit 1
+  fi
+  export MN_PIP_INDEX_URL="$(mn_python_index_url)" MN_PIP_EXTRA_INDEX_URL
+  export MN_GAR_PROJECT MN_GAR_LOCATION MN_GAR_REPOSITORY MN_WAC_VERSION
+  export MN_GENERIC_GAR_REPOSITORY MN_SDK_GAR_REPOSITORY
+  export MN_DEFAULT_CORE_GAR_PROJECT MN_DEFAULT_CORE_GAR_LOCATION
+  {
+    printf 'set -euo pipefail\nexec 3>&1\n'
+    declare -f mn_client_target mn_linux_worker_target mn_python_index_url mn_sdk_release_file \
+      mn_gar_generic_file mn_fetch_sdk_wheel mn_fetch_motifs mn_prepare_released_sdk \
+      mn_install_released_sdk mn_install_sdk_environment mn_install_wac mn_wac_matches
+    printf 'print_error() { printf "%%s\\n" "$*" >&2; }\n'
+    cat <<'MN_CONTAINER_SDK'
+VENV_DIR="$1/venv"
+BIN_DIR="$VENV_DIR/bin"
+MN_SDK_RELEASE_STAGE="$2"
+MN_PYTHON_BIN="$(command -v python3)"
+MN_DEFAULT_CORE_GAR_PROJECT="${MN_DEFAULT_CORE_GAR_PROJECT:-mirrorneuron-public-packages}"
+MN_DEFAULT_CORE_GAR_LOCATION="${MN_DEFAULT_CORE_GAR_LOCATION:-us-central1}"
+MN_DEFAULT_PIP_INDEX_URL=https://us-central1-python.pkg.dev/mirrorneuron-public-packages/agent-skills/simple/
+MN_DEFAULT_MOTIFS_VERSION="$5"
+export PIP_NO_INPUT=1
+"$MN_PYTHON_BIN" -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+mn_prepare_released_sdk "$3" "$4" "$5" "$MN_SDK_RELEASE_STAGE"
+"$MN_PYTHON_BIN" -m venv "$VENV_DIR"
+mn_install_released_sdk "$3" "$4" "$5"
+mn_install_wac
+MN_CONTAINER_SDK
+  } | mn_container_command "$INSTALL_DIR" "$image" bash -s -- "$generation" "$stage" \
+    "$SDK_INSTALL_VERSION" "$INSTALL_CONTEXT_ENGINE" "$MOTIFS_INSTALL_VERSION"
+)
+
+function mn_binary_python() {
+  mn_container_command "$INSTALL_DIR" "$MN_BINARY_IMAGE" "$MN_BINARY_SDK_GENERATION/venv/bin/python" "$@"
+}
+
+function mn_install_container_runtime_launchers() {
+  local stage=$1 name destination staged
+  mkdir -p "$BIN_DIR"
+  staged="$(mktemp "$BIN_DIR/.runtime-host.XXXXXXXX")" || return 1
+  install -m 755 "$stage/mn-runtime-host" "$staged" && mv -f "$staged" "$BIN_DIR/mn-runtime-host" || return 1
+  # The lifecycle command stays on the host for LAN detection, Podman machine
+  # control and client surfaces. All SDK execution goes through Podman.
+  for name in mn-runtime server.sh; do
+    destination="$BIN_DIR/$name"
+    [ "$name" != server.sh ] || destination="$INSTALL_DIR/server.sh"
+    staged="$(mktemp "$(dirname "$destination")/.runtime-launcher.XXXXXXXX")" || return 1
+    {
+      printf '#!/usr/bin/env bash\nset -eu\nexport MN_HOME=%s\n' "$(mn_shell_quote "$INSTALL_DIR")"
+      printf 'export PATH="$MN_HOME/bin:$PATH"\ncommand -v podman >/dev/null 2>&1 || export PATH="/opt/podman/bin:$PATH"\n'
+      if [ "$name" = server.sh ]; then printf 'if [ "$#" -eq 0 ]; then set -- status; fi\n'; fi
+      printf 'if [ "${MN_RUNTIME_CONTAINER:-}" = 1 ]; then exec "$MN_HOME/venv/bin/mn-runtime" "$@"; fi\n'
+      printf 'exec "$MN_HOME/bin/mn-runtime-host" "$@"\n'
+    } >"$staged"
+    chmod 755 "$staged" && mv -f "$staged" "$destination" || return 1
+  done
+  for name in mn-sdk mn-runtime-python mn-runtime-container wac; do
+    local executable=mn-sdk
+    [ "$name" != mn-runtime-python ] || executable=python
+    [ "$name" != mn-runtime-container ] || executable=mn-runtime
+    [ "$name" != wac ] || executable=wac
+    staged="$(mktemp "$BIN_DIR/.sdk-launcher.XXXXXXXX")" || return 1
+    {
+      printf '#!/usr/bin/env bash\nset -eu\nexport MN_HOME=%s\ncommand -v podman >/dev/null 2>&1 || export PATH="/opt/podman/bin:$PATH"\n' "$(mn_shell_quote "$INSTALL_DIR")"
+      printf 'if [ "${MN_RUNTIME_CONTAINER:-}" = 1 ]; then exec "$MN_HOME/venv/bin/%s" "$@"; fi\n' "$executable"
+      cat <<'MN_SDK_WRAPPER'
+image=$(sed -n 's/^MN_RUNTIME_SDK_IMAGE=//p' "$MN_HOME/docker-compose.env" | head -n 1)
+socket=$(podman info --format '{{.Host.RemoteSocket.Path}}')
+socket=${socket#unix://}
+if [ "$(podman container inspect --format '{{.State.Running}}' mirror-neuron-native-sdk-grpc 2>/dev/null || true)" = true ]; then
+  owner=$(podman container inspect --format '{{ index .Config.Labels "io.mirrorneuron.runtime.home" }}' mirror-neuron-native-sdk-grpc)
+  [ "$owner" = "$MN_HOME" ] || { echo 'SDK container belongs to another installation.' >&2; exit 1; }
+MN_SDK_WRAPPER
+      printf '  exec podman exec -i mirror-neuron-native-sdk-grpc "$MN_HOME/venv/bin/%s" "$@"\nfi\n' "$executable"
+      cat <<'MN_SDK_WRAPPER'
+network=$(sed -n 's/^MN_DOCKER_NETWORK_NAME=//p' "$MN_HOME/docker-compose.env" | head -n 1)
+uid=$(sed -n 's/^MN_SYNCTHING_UID=//p' "$MN_HOME/docker-compose.env" | head -n 1)
+gid=$(sed -n 's/^MN_SYNCTHING_GID=//p' "$MN_HOME/docker-compose.env" | head -n 1)
+engine_gid=$(sed -n 's/^OPENSHELL_GATEWAY_DOCKER_GROUP=//p' "$MN_HOME/docker-compose.env" | head -n 1)
+args=()
+mounts=()
+if podman network exists "$network"; then args+=(--network "$network"); fi
+for key in MN_HOST_HOME_DIR MN_HOST_ARTIFACTS_DIR MN_HOST_BLOB_STORE_DIR MN_HOST_SHARED_STORAGE_ROOT MN_BLUEPRINT_PYTHON_ENVS_DIR MN_SKILLS_ROOT MN_WORKSPACE_ROOT MN_BLUEPRINT_LOCAL MN_BLUEPRINT_HOST_TOKEN_FILE MN_MOTIFS_ROOT; do
+  path=$(sed -n "s/^$key=//p" "$MN_HOME/docker-compose.env" | head -n 1)
+  case "$path" in
+    "$MN_HOME" | "$MN_HOME"/*) ;;
+    /*)
+      for seen in ${mounts[@]+"${mounts[@]}"}; do [ "$seen" != "$path" ] || continue 2; done
+      mode=rw
+      case "$key" in MN_WORKSPACE_ROOT | MN_BLUEPRINT_LOCAL | MN_BLUEPRINT_HOST_TOKEN_FILE | MN_MOTIFS_ROOT) mode=ro ;; esac
+      args+=(--volume "$path:$path:$mode")
+      mounts+=("$path")
+      ;;
+  esac
+done
+exec podman run --rm --interactive --pull=never --security-opt label=disable ${args[@]+"${args[@]}"} \
+  --volume "$MN_HOME:$MN_HOME:rw" --workdir "$MN_HOME" \
+  --user "${uid:-0}:${gid:-0}" --group-add "${engine_gid:-0}" \
+  --volume "$socket:/run/podman/podman.sock" --env "MN_HOME=$MN_HOME" --env "HOME=$MN_HOME" \
+  --env-file "$MN_HOME/docker-compose.env" --env MN_RUNTIME_CONTAINER=1 \
+  --env "MN_RUNTIME_BIN=$MN_HOME/venv/bin/mn-runtime" --env "MN_SDK_BIN=$MN_HOME/venv/bin/mn-sdk" \
+  --env "MN_SDK_PYTHON=$MN_HOME/venv/bin/python" --env "MN_MOTIFS_ROOT=$MN_HOME/venv/share/mn-motifs" \
+  --env "PODMAN_HOST_SOCKET=$socket" --env CONTAINER_HOST=unix:///run/podman/podman.sock \
+  --env MN_GRPC_TARGET=mirror-neuron-core:50051 --env MN_CONTEXT_ADDR=membrane-context-engine:50052 \
+  --env MN_LITELLM_GATEWAY_HOST_API_BASE=http://mn-litellm-proxy:4000/v1 \
+  --entrypoint /bin/bash "$image" -c 'export PATH="$MN_HOME/sandbox-plugins/bin:$PATH"; exec "$@"' bash \
+MN_SDK_WRAPPER
+      printf '  "$MN_HOME/venv/bin/%s" "$@"\n' "$executable"
+    } >"$staged"
+    chmod 755 "$staged" && mv -f "$staged" "$BIN_DIR/$name" || return 1
+  done
+  MN_HOME="$INSTALL_DIR" "$BIN_DIR/mn-runtime" prepare --role "$MN_INSTALL_ROLE" --container-sdk
+}
+
 # Prepare replacements before stopping services. Backups remain at their
 # original paths on rollback so Python entrypoint shebangs stay valid.
 function mn_binary_begin_install() {
@@ -1665,7 +1817,7 @@ function mn_binary_begin_install() {
   MN_BINARY_HAD_RUNTIME=N
   if [ -e "$VENV_DIR" ] || [ -L "$VENV_DIR" ]; then MN_BINARY_HAD_RUNTIME=Y; fi
   local item
-  for item in bin/mn bin/mn-api bin/mn-client-support bin/mn-web-ui-server bin/mn-sdk bin/mn-runtime server.sh install_metadata.json docker-compose.yml docker-compose.env package-index/python-packages.toml client-current webui web-ui-source; do
+  for item in bin/mn bin/mn-api bin/mn-client-support bin/mn-web-ui-server bin/mn-sdk bin/mn-runtime bin/mn-runtime-host bin/mn-runtime-python bin/mn-runtime-container bin/wac server.sh install_metadata.json docker-compose.yml docker-compose.env package-index/python-packages.toml client-current webui web-ui-source; do
     if [ -f "$INSTALL_DIR/$item" ] || [ -L "$INSTALL_DIR/$item" ]; then
       cp -pP "$INSTALL_DIR/$item" "$MN_BINARY_BACKUP/saved/$item" || return 1
     fi
@@ -1682,14 +1834,15 @@ function mn_binary_install_exit() {
   [ -d "${MN_BINARY_BACKUP:-}" ] || return 0
   # A fresh client remains useful when Podman or release preflight is unavailable.
   if [ "$MN_BINARY_ACTIVATED" = N ] && [ "$MN_BINARY_HAD_RUNTIME" = N ] && [ ! -L "$MN_BINARY_BACKUP/saved/client-current" ]; then
+    [ -z "${MN_BINARY_SDK_GENERATION:-}" ] || rm -rf "$MN_BINARY_SDK_GENERATION"
     rm -rf "$MN_BINARY_BACKUP"
     MN_BINARY_BACKUP=""
     return 0
   fi
   if [ "$status" -ne 0 ]; then
     if [ "$MN_BINARY_ACTIVATED" = Y ]; then
-      if compgen -G "$INSTALL_DIR/.pids/*.pid" >/dev/null && [ -x "$INSTALL_DIR/venv/bin/mn-runtime" ]; then
-        MN_HOME="$INSTALL_DIR" "$INSTALL_DIR/venv/bin/mn-runtime" stop >/dev/null 2>&1 || {
+      if [ -x "$INSTALL_DIR/bin/mn-runtime-host" ]; then
+        MN_HOME="$INSTALL_DIR" "$INSTALL_DIR/bin/mn-runtime" stop >/dev/null 2>&1 || {
           print_error "Could not stop the replacement runtime. Recovery files: $MN_BINARY_BACKUP"
           return 1
         }
@@ -1699,7 +1852,7 @@ function mn_binary_install_exit() {
         mv "$MN_BINARY_BACKUP/venv" "$INSTALL_DIR/venv" || return 1
       fi
     fi
-    for item in bin/mn bin/mn-api bin/mn-client-support bin/mn-web-ui-server bin/mn-sdk bin/mn-runtime server.sh install_metadata.json docker-compose.yml docker-compose.env package-index/python-packages.toml client-current webui web-ui-source; do
+    for item in bin/mn bin/mn-api bin/mn-client-support bin/mn-web-ui-server bin/mn-sdk bin/mn-runtime bin/mn-runtime-host bin/mn-runtime-python bin/mn-runtime-container bin/wac server.sh install_metadata.json docker-compose.yml docker-compose.env package-index/python-packages.toml client-current webui web-ui-source; do
       if [ -f "$MN_BINARY_BACKUP/saved/$item" ] || [ -L "$MN_BINARY_BACKUP/saved/$item" ]; then
         rm -f "$INSTALL_DIR/$item"
         cp -pP "$MN_BINARY_BACKUP/saved/$item" "$INSTALL_DIR/$item" || return 1
@@ -1712,9 +1865,24 @@ function mn_binary_install_exit() {
     fi
     print_warning "Restored the previous runtime files after installation failed."
     if [ "$MN_BINARY_STOPPED" = Y ] && [ "$MN_BINARY_WAS_RUNNING" = Y ]; then
-      MN_HOME="$INSTALL_DIR" "$INSTALL_DIR/venv/bin/mn-runtime" start >/dev/null 2>&1 ||
+      local old_runtime="$INSTALL_DIR/venv/bin/mn-runtime"
+      [ ! -x "$INSTALL_DIR/bin/mn-runtime" ] || old_runtime="$INSTALL_DIR/bin/mn-runtime"
+      MN_HOME="$INSTALL_DIR" "$old_runtime" start >/dev/null 2>&1 ||
         print_warning "Previous runtime could not restart. Next: run mn-runtime start."
     fi
+    [ -z "${MN_BINARY_SDK_GENERATION:-}" ] || rm -rf "$MN_BINARY_SDK_GENERATION"
+  elif [ -L "$MN_BINARY_BACKUP/venv" ]; then
+    local previous_generation generation_name
+    previous_generation="$(readlink "$MN_BINARY_BACKUP/venv")"
+    case "$previous_generation" in
+      runtime-releases/runtime.*/venv)
+        generation_name="${previous_generation#runtime-releases/}"
+        generation_name="${generation_name%/venv}"
+        if [[ "$generation_name" =~ ^runtime\.[A-Za-z0-9]+$ ]]; then
+          rm -rf "$INSTALL_DIR/runtime-releases/$generation_name"
+        fi
+        ;;
+    esac
   fi
   rm -rf "$MN_BINARY_BACKUP"
   MN_BINARY_BACKUP=""
@@ -1722,6 +1890,7 @@ function mn_binary_install_exit() {
 
 function mn_binary_activate_install() {
   local old_runtime="$INSTALL_DIR/venv/bin/mn-runtime"
+  [ ! -x "$INSTALL_DIR/bin/mn-runtime-host" ] || old_runtime="$INSTALL_DIR/bin/mn-runtime"
   # Reconciliation needs the current Core and native SDK, before stop and
   # before moving their virtual environment into the rollback directory.
   mn_reconcile_native_resources_before_reinstall
@@ -2097,7 +2266,11 @@ fi'
 
   if [ -f "$compose_file" ]; then
     local python="$MN_RESET_HOME/venv/bin/python"
-    if [ -x "$python" ]; then
+    if [ -x "$MN_RESET_HOME/bin/mn-runtime-host" ]; then
+      if ! MN_HOME="$MN_RESET_HOME" "$MN_RESET_HOME/bin/mn-runtime" compose -- down --remove-orphans --volumes >/dev/null 2>&1; then
+        mn_reset_warning "Compose teardown was incomplete; cleaning owned resources by project label."
+      fi
+    elif [ -x "$python" ]; then
       if [ -f "$compose_env_file" ]; then
         compose_args+=(--env-file "$compose_env_file")
       fi
@@ -2210,6 +2383,22 @@ function mn_reset_acquire_lock() {
 }
 
 function mn_reset_verify_container_home_or_exit() {
+  if [ "${MN_INSTALL_MODE:-}" = binary ]; then
+    local sources existing
+    if sources="$(podman container inspect --format '{{range .Mounts}}{{if eq .Destination "'"${MN_CONTAINER_HOME_DIR:-/root/.mn}"'"}}{{println .Source}}{{end}}{{end}}' mirror-neuron-core 2>/dev/null)"; then
+      if [ "$sources" != "$MN_RESET_HOME" ]; then
+        mn_reset_error "The existing Core belongs to a different or unverified installation; reset stopped."
+        exit 1
+      fi
+    else
+      existing="$(podman ps -aq --filter 'name=^mirror-neuron-core$')" || exit 1
+      if [ -n "$existing" ]; then
+        mn_reset_error "Could not verify the existing Core container; reset stopped."
+        exit 1
+      fi
+    fi
+    return 0
+  fi
   local reset_python
   reset_python="$(command -v python3 || command -v python || true)"
   if [ -z "$reset_python" ]; then
@@ -2245,8 +2434,20 @@ MN_RESET_CONTAINER_HOME
 
 function mn_reset_host_processes_or_exit() {
   local reset_python
-  reset_python="$(command -v python3 || command -v python || true)"
-  if [ -z "$reset_python" ]; then
+  if [ "${MN_INSTALL_MODE:-}" = binary ]; then
+    if [ -x "$MN_RESET_HOME/bin/mn-runtime-host" ]; then
+      MN_HOME="$MN_RESET_HOME" "$MN_RESET_HOME/bin/mn-runtime" stop || exit 1
+      return 0
+    elif [ ! -d "$MN_RESET_HOME/venv" ]; then
+      return 0
+    fi
+    # A legacy installation can still own processes on the Mac. Use its
+    # existing interpreter for the migration, without probing system Python.
+    reset_python="$MN_RESET_HOME/venv/bin/python"
+  else
+    reset_python="$(command -v python3 || command -v python || true)"
+  fi
+  if [ ! -x "$reset_python" ]; then
     mn_reset_error "Python is required to verify runtime host-process cleanup."
     exit 1
   fi
@@ -2357,8 +2558,71 @@ MN_RESET_PROCESSES
   fi
 }
 
+function mn_reset_container_resources() {
+  local project ids resource mounts source filter kind image model model_id labels owner
+  project="$(mn_read_env_value "$MN_RESET_HOME/docker-compose.env" MN_DOCKER_WORKER_COMPOSE_PROJECT)"
+  project="${project:-mirror-neuron-workers}"
+  ids="$(podman ps -aq --filter "label=com.docker.compose.project=$project")" || return 1
+  while IFS= read -r resource; do
+    [ -n "$resource" ] || continue
+    mounts="$(podman inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' "$resource")" || return 1
+    while IFS= read -r source; do
+      case "$source" in
+      "$MN_RESET_HOME" | "$MN_RESET_HOME"/*) podman rm -f "$resource" || return 1; break ;;
+      esac
+    done <<<"$mounts"
+  done <<<"$ids"
+  filter="label=io.mirrorneuron.model.home=$MN_RESET_HOME"
+  ids="$(podman ps -aq --filter "$filter")" || return 1
+  while IFS= read -r resource; do
+    [ -z "$resource" ] || podman rm -f "$resource" || return 1
+  done <<<"$ids"
+  if [ "$MN_RESET_MODEL_POLICY" = clear ]; then
+    ids="$(podman volume ls -q --filter "$filter")" || return 1
+    while IFS= read -r resource; do
+      [ -z "$resource" ] || podman volume rm "$resource" || return 1
+    done <<<"$ids"
+  fi
+  [ -f "$MN_RESET_HOME/models/registry.json" ] || return 0
+  image="$(mn_read_env_value "$MN_RESET_HOME/docker-compose.env" MN_RUNTIME_SDK_IMAGE)"
+  image="${image:-mirror-neuron-core:latest}"
+  # Inspect old registry records in the released Python environment. Podman
+  # ownership checks and removals still happen against the selected host engine.
+  ids="$(mn_container_command "$MN_RESET_HOME" "$image" python3 - "$MN_RESET_HOME/models/registry.json" <<'MN_MODEL_IDS'
+import hashlib, json, sys
+with open(sys.argv[1]) as source:
+    for model_id, model in json.load(source).get("models", {}).items():
+        if isinstance(model, dict) and model.get("kind") in {"docker", "dmr", "llama_cpp"}:
+            if any(c in model_id for c in "|\r\n"):
+                raise SystemExit("Invalid model ID in installation registry")
+            print("mn-model-" + hashlib.sha256(model_id.encode()).hexdigest()[:20] + "|" + model_id)
+MN_MODEL_IDS
+  )" || return 1
+  while IFS='|' read -r model model_id; do
+    [ -n "$model" ] || continue
+    for kind in container volume; do
+      if [ "$kind" = volume ]; then
+        [ "$MN_RESET_MODEL_POLICY" = clear ] || continue
+        resource="$model-cache"
+        labels='{{index .Labels "io.mirrorneuron.model.id"}}|{{index .Labels "io.mirrorneuron.model.home"}}'
+      else
+        resource="$model"
+        labels='{{index .Config.Labels "io.mirrorneuron.model.id"}}|{{index .Config.Labels "io.mirrorneuron.model.home"}}'
+      fi
+      owner="$(podman "$kind" inspect --format "$labels" "$resource" 2>/dev/null)" || continue
+      [ "${owner%%|*}" = "$model_id" ] || return 1
+      case "${owner#*|}" in '' | '<no value>' | "$MN_RESET_HOME") ;; *) continue ;; esac
+      if [ "$kind" = container ]; then podman rm -f "$resource" || return 1; else podman volume rm "$resource" || return 1; fi
+    done
+  done <<<"$ids"
+}
+
 function mn_reset_additional_podman_state_or_exit() {
   local reset_python
+  if [ "${MN_INSTALL_MODE:-}" = binary ]; then
+    mn_reset_container_resources || { mn_reset_error "Additional runtime Podman resources could not be cleared; data was preserved."; exit 1; }
+    return 0
+  fi
   reset_python="$(command -v python3 || command -v python)"
   if ! "$reset_python" - "$MN_RESET_HOME" "${1:-runtime}" "$MN_RESET_MODEL_POLICY" <<'MN_RESET_PODMAN_OWNERS'; then
 import hashlib
@@ -2427,8 +2691,14 @@ MN_RESET_PODMAN_OWNERS
 }
 
 function mn_reset_stop_native_models() {
-  if compgen -G "$MN_RESET_HOME/models/llama.cpp/*/server.json" >/dev/null && [ -x "$MN_RESET_HOME/venv/bin/python" ]; then
-    MN_HOME="$MN_RESET_HOME" "$MN_RESET_HOME/venv/bin/python" -m mn_sdk.models.native_llama stop-all
+  if compgen -G "$MN_RESET_HOME/models/llama.cpp/*/server.json" >/dev/null; then
+    if [ -x "$MN_RESET_HOME/bin/mn-runtime-host" ]; then
+      if [ "$(podman container inspect --format '{{.State.Running}}' mirror-neuron-native-sdk-grpc 2>/dev/null || true)" = true ]; then
+        MN_HOME="$MN_RESET_HOME" "$MN_RESET_HOME/bin/mn-runtime-python" -m mn_sdk.models.native_llama stop-all
+      fi
+    elif [ -x "$MN_RESET_HOME/venv/bin/python" ]; then
+      MN_HOME="$MN_RESET_HOME" "$MN_RESET_HOME/venv/bin/python" -m mn_sdk.models.native_llama stop-all
+    fi
   fi
 }
 
@@ -2601,6 +2871,13 @@ function mn_stop_runtime_containers_for_reinstall() {
 function mn_reconcile_native_resources_before_reinstall() {
   local cleanup_cli=""
 
+  if [ -x "$BIN_DIR/mn-runtime-host" ]; then
+    print_step "Reconciling confirmed native-resource orphans"
+    if ! "$BIN_DIR/mn-runtime" cleanup --yes >/dev/null 2>&1; then
+      print_warning "Native-resource reconciliation was unavailable or inconclusive; preserving resources and cleanup evidence."
+    fi
+    return 0
+  fi
   if [ -x "$BIN_DIR/mn" ]; then
     cleanup_cli="$BIN_DIR/mn"
   elif [ -x "$VENV_DIR/bin/mn" ]; then
@@ -2869,6 +3146,10 @@ function mn_install_wasm_clients() (
   mn_client_engine "$stage" || return 1
   mn_stage_client_commands "$stage" "${commands[@]}" || return 1
   "$stage/bin/wasmtime" run -C cache=n "$stage/bin/mn-client-support.wasm" --print-launcher >"$stage/launcher" || return 1
+  if [ "${MN_INSTALL_MODE:-}" = binary ] && grep -Eq '(^|[[:space:]])git[[:space:]]+clone([[:space:]]|$)' "$stage/launcher"; then
+    print_error "The selected Wasm client-support release uses host Git. Select a release with runtime catalog support."
+    return 1
+  fi
   chmod 755 "$stage/launcher"
   for command in "${commands[@]}"; do
     if [ "$command" != mn-web-ui-server ]; then
@@ -3062,6 +3343,11 @@ run_install_binary() {
 
   SCRIPT_DIR="$(mn_script_dir)"
   INSTALL_DIR="${MN_HOME:-${HOME}/.mn}"
+  if [ -d "$INSTALL_DIR" ]; then
+    INSTALL_DIR="$(cd "$INSTALL_DIR" && pwd -P)"
+  elif [ -d "$(dirname "$INSTALL_DIR")" ]; then
+    INSTALL_DIR="$(cd "$(dirname "$INSTALL_DIR")" && pwd -P)/$(basename "$INSTALL_DIR")"
+  fi
   BIN_DIR="${INSTALL_DIR}/bin"
   VENV_DIR="${INSTALL_DIR}/venv"
   MN_WEB_UI_SOURCE_MODE="${MN_WEB_UI_SOURCE_MODE:-package}"
@@ -3104,13 +3390,6 @@ run_install_binary() {
   MN_BLUEPRINT_PYTHON_ENVS_DIR="${MN_BLUEPRINT_PYTHON_ENVS_DIR:-}"
   MN_HOST_OPENSHELL_STATE_DIR="${MN_HOST_OPENSHELL_STATE_DIR:-${INSTALL_DIR}/openshell-state}"
   INSTALL_METADATA_FILE="${INSTALL_DIR}/install_metadata.json"
-  MN_MANAGED_PYTHON="${MN_MANAGED_PYTHON:-1}"
-  MN_MANAGED_PYTHON_VERSION="${MN_MANAGED_PYTHON_VERSION:-$MN_DEFAULT_MANAGED_PYTHON_VERSION}"
-  MN_MANAGED_PYTHON_ROOT="${MN_MANAGED_PYTHON_DIR:-${MN_HOME:-${HOME}/.mn}/python}"
-  MN_UV_ROOT="${MN_UV_DIR:-${MN_HOME:-${HOME}/.mn}/uv}"
-  MN_UV_BIN=""
-  MN_PYTHON_BIN=""
-
   INSTALL_WEB_UI="Y"
   INSTALL_REDIS="Y"
   INSTALL_CONTEXT_ENGINE="Y"
@@ -3160,8 +3439,6 @@ Release options:
   --gar-repository NAME         Same as MN_GAR_REPOSITORY. Default: agent-skills.
   --python-index-url URL        Same as MN_PIP_INDEX_URL. Default: ${MN_DEFAULT_PIP_INDEX_URL}
   --python-extra-index-url URL  Additional dependency index. Default: https://pypi.org/simple.
-  --python PATH                 Same as MN_PYTHON. Must match Python ${MN_MANAGED_PYTHON_VERSION}.x.
-  --no-managed-python           Do not use uv to install a private Python runtime.
   MN_HOME=/path                 Override the runtime state directory. Defaults to ${HOME}/.mn.
   -h, --help                    Show this help.
 
@@ -3172,7 +3449,6 @@ Examples:
   ./$script_name --no-web-ui --python-components api
   ./$script_name --gar-project my-gcp-project --gar-repository agent-skills
   ./$script_name --python-index-url https://us-central1-python.pkg.dev/my-gcp-project/agent-skills/simple/
-  MN_PYTHON=/opt/homebrew/bin/python${MN_MANAGED_PYTHON_VERSION} ./$script_name
   ./$script_name --version ${MN_DEFAULT_INSTALL_VERSION} --no-web-ui
   ./$script_name --core-version ${MN_DEFAULT_INSTALL_VERSION} --sdk-version ${MN_DEFAULT_SDK_VERSION} --cli-version ${MN_DEFAULT_INSTALL_VERSION} --api-version ${MN_DEFAULT_INSTALL_VERSION} --web-ui-version ${MN_DEFAULT_INSTALL_VERSION}
 EOF
@@ -3374,21 +3650,11 @@ EOF
     --python-extra-index-url=*)
       MN_PIP_EXTRA_INDEX_URL="${1#*=}"
       ;;
-    --python)
-      shift
-      if [ "$#" -eq 0 ]; then
-        print_error "--python requires a value."
-        usage
-        exit 1
-      fi
-      MN_PYTHON="$1"
+    --python | --python=*)
+      print_error "--python selects a source-build interpreter. Use install_dev.sh."
+      exit 1
       ;;
-    --python=*)
-      MN_PYTHON="${1#*=}"
-      ;;
-    --no-managed-python)
-      MN_MANAGED_PYTHON=0
-      ;;
+    --no-managed-python) ;; # Retained for automation using older release installers.
     -h | --help)
       usage
       exit 0
@@ -3441,57 +3707,11 @@ EOF
 
   finalize_binary_install_version
 
-  function run_quiet() {
-    local label="$1"
-    shift
-    local log_dir="${TMPDIR:-/tmp}/mirror_neuron_install"
-    mkdir -p "$log_dir"
-    local log_file="${log_dir}/${label//[^A-Za-z0-9_.-]/_}.$$.log"
-
-    if ! "$@" >"$log_file" 2>&1; then
-      print_error "$label failed. Details: $log_file"
-      if [ "$MN_INSTALL_VERBOSE" = "Y" ]; then
-        tail -n 30 "$log_file" >&3 2>/dev/null || true
-      else
-        printf '  Re-run with --verbose to show the last log lines.\n' >&3
-      fi
-      exit 1
-    fi
-  }
-
   function require_cmd() {
     if ! command -v "$1" >/dev/null 2>&1; then
       print_error "'$1' is required but not installed."
       exit 1
     fi
-  }
-
-  function ensure_pip() {
-    if "$MN_PYTHON_BIN" -m pip --version >/dev/null 2>&1; then
-      return
-    fi
-
-    print_warning "pip was not found for $MN_PYTHON_BIN; trying ensurepip."
-    "$MN_PYTHON_BIN" -m ensurepip --upgrade >/dev/null 2>&1 || {
-      print_error "Could not install pip with ensurepip. Please install pip for $MN_PYTHON_BIN and rerun."
-      exit 1
-    }
-  }
-
-  function python_version() {
-    "$1" -c 'import sys; print(".".join(str(part) for part in sys.version_info[:3]))' 2>/dev/null
-  }
-
-  function python_is_supported() {
-    "$1" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1
-  }
-
-  function python_minor_version() {
-    "$1" -c 'import sys; print(".".join(str(part) for part in sys.version_info[:2]))' 2>/dev/null
-  }
-
-  function python_is_selected_minor() {
-    [ "$(python_minor_version "$1" || true)" = "$MN_MANAGED_PYTHON_VERSION" ]
   }
 
   function curl_github() {
@@ -3501,199 +3721,6 @@ EOF
     else
       curl "$@"
     fi
-  }
-
-  function managed_python_enabled() {
-    case "$MN_MANAGED_PYTHON" in
-    0 | false | FALSE | False | no | NO | No | n | N) return 1 ;;
-    *) return 0 ;;
-    esac
-  }
-
-  function validate_managed_python_version() {
-    if [[ ! "$MN_MANAGED_PYTHON_VERSION" =~ ^[0-9]+[.][0-9]+$ ]]; then
-      print_error "MN_MANAGED_PYTHON_VERSION must be a Python minor version like 3.12."
-      exit 1
-    fi
-  }
-
-  function install_uv() {
-    local os uv_bin_dir installer
-    os="$(uname -s)"
-
-    case "$os" in
-    Darwin | Linux) ;;
-    *)
-      print_error "Unsupported platform for uv-managed Python: ${os}."
-      print_error "Set MN_PYTHON=/path/to/python${MN_MANAGED_PYTHON_VERSION} and rerun."
-      exit 1
-      ;;
-    esac
-
-    if ! command -v curl >/dev/null 2>&1; then
-      print_error "'curl' is required to install uv."
-      exit 1
-    fi
-
-    uv_bin_dir="${MN_UV_ROOT}/bin"
-    installer="$(mktemp "${TMPDIR:-/tmp}/mn-uv-install.XXXXXX")"
-    mkdir -p "$uv_bin_dir"
-
-    print_step "Installing uv for private Python management"
-    if ! curl_github -fsSL "https://astral.sh/uv/install.sh" -o "$installer"; then
-      rm -f "$installer"
-      print_error "Could not download the uv installer."
-      print_error "Install uv manually or set MN_PYTHON=/path/to/python${MN_MANAGED_PYTHON_VERSION}."
-      exit 1
-    fi
-
-    if ! mn_run_uv_installer "$installer" "$uv_bin_dir" >/dev/null 2>&1; then
-      rm -f "$installer"
-      print_error "Could not install uv."
-      print_error "Install uv manually or set MN_PYTHON=/path/to/python${MN_MANAGED_PYTHON_VERSION}."
-      exit 1
-    fi
-    rm -f "$installer"
-
-    MN_UV_BIN="$uv_bin_dir/uv"
-    if [ ! -x "$MN_UV_BIN" ]; then
-      print_error "uv installer did not create $MN_UV_BIN."
-      exit 1
-    fi
-
-    print_detail "Installed uv at $MN_UV_BIN."
-  }
-
-  function resolve_uv() {
-    if [ -n "$MN_UV_BIN" ]; then
-      return
-    fi
-
-    MN_UV_BIN="$(command -v uv 2>/dev/null || true)"
-    if [ -n "$MN_UV_BIN" ]; then
-      return
-    fi
-
-    MN_UV_BIN="${MN_UV_ROOT}/bin/uv"
-    if [ -x "$MN_UV_BIN" ]; then
-      return
-    fi
-
-    install_uv
-  }
-
-  function managed_python_is_expected() {
-    local python_bin="$1"
-    [ -x "$python_bin" ] &&
-      python_is_supported "$python_bin" &&
-      [ "$(python_minor_version "$python_bin" || true)" = "$MN_MANAGED_PYTHON_VERSION" ]
-  }
-
-  function find_uv_managed_python() {
-    UV_PYTHON_INSTALL_DIR="$MN_MANAGED_PYTHON_ROOT" \
-      UV_CACHE_DIR="${MN_UV_ROOT}/cache" \
-      "$MN_UV_BIN" python find --managed-python --no-python-downloads "$MN_MANAGED_PYTHON_VERSION" 2>/dev/null || true
-  }
-
-  function install_managed_python() {
-    validate_managed_python_version
-
-    local managed_bin
-
-    print_step "Resolving private Python ${MN_MANAGED_PYTHON_VERSION} runtime with uv"
-    print_step "Installing private Python ${MN_MANAGED_PYTHON_VERSION} under ${MN_MANAGED_PYTHON_ROOT}."
-    resolve_uv
-
-    managed_bin="$(find_uv_managed_python)"
-    if ! managed_python_is_expected "$managed_bin"; then
-      run_quiet "uv-python-install" env \
-        "UV_PYTHON_INSTALL_DIR=$MN_MANAGED_PYTHON_ROOT" \
-        "UV_CACHE_DIR=${MN_UV_ROOT}/cache" \
-        "UV_NO_PROGRESS=1" \
-        "$MN_UV_BIN" python install "$MN_MANAGED_PYTHON_VERSION"
-      managed_bin="$(find_uv_managed_python)"
-    fi
-    if [ -z "$managed_bin" ]; then
-      managed_bin="$(find "$MN_MANAGED_PYTHON_ROOT" -path '*/bin/python3' -print | head -n 1 || true)"
-    fi
-
-    if ! managed_python_is_expected "$managed_bin"; then
-      print_error "Managed Python install did not produce Python ${MN_MANAGED_PYTHON_VERSION} at ${managed_bin}."
-      exit 1
-    fi
-
-    MN_PYTHON_BIN="$(mn_base_python_executable "$managed_bin")" || {
-      print_error "Could not resolve a stable base Python interpreter from $managed_bin."
-      exit 1
-    }
-    print_detail "Using uv-managed Python $(python_version "$managed_bin") at $managed_bin."
-  }
-
-  function print_python_requirement_error() {
-    local selected="${1:-}"
-    local script_name="${MN_INSTALL_SCRIPT_NAME:-$(basename "$0")}"
-    local version=""
-
-    print_error "MirrorNeuron Python components require Python ${MN_MANAGED_PYTHON_VERSION}.x by default."
-    if [ -n "$selected" ]; then
-      version="$(python_version "$selected" || true)"
-      if [ -n "$version" ]; then
-        print_error "Selected Python '$selected' is version $version."
-      else
-        print_error "Selected Python '$selected' could not be run."
-      fi
-    fi
-    print_error "Install Python ${MN_MANAGED_PYTHON_VERSION}.x yourself, or allow the uv-managed private runtime fallback."
-    print_error "You can also rerun with: MN_PYTHON=/opt/homebrew/bin/python${MN_MANAGED_PYTHON_VERSION} ./$script_name"
-  }
-
-  function resolve_python_runtime() {
-    local candidate resolved
-    local candidates=()
-
-    if [ -n "$MN_PYTHON_BIN" ]; then
-      return
-    fi
-
-    if [ -n "${MN_PYTHON:-}" ]; then
-      candidates+=("$MN_PYTHON")
-    else
-      candidates+=("python${MN_MANAGED_PYTHON_VERSION}" python3 python)
-    fi
-
-    for candidate in "${candidates[@]}"; do
-      resolved="$(command -v "$candidate" 2>/dev/null || true)"
-      if [ -z "$resolved" ]; then
-        if [ -n "${MN_PYTHON:-}" ]; then
-          print_python_requirement_error "$candidate"
-          exit 1
-        fi
-        continue
-      fi
-      if python_is_supported "$resolved" && python_is_selected_minor "$resolved"; then
-        MN_PYTHON_BIN="$(mn_base_python_executable "$resolved")" || {
-          print_error "Could not resolve a stable base Python interpreter from $resolved."
-          exit 1
-        }
-        print_detail "Using Python $(python_version "$MN_PYTHON_BIN") at $MN_PYTHON_BIN."
-        return
-      fi
-      if [ -n "${MN_PYTHON:-}" ]; then
-        print_python_requirement_error "$resolved"
-        exit 1
-      fi
-    done
-
-    if managed_python_enabled; then
-      install_managed_python
-      print_detail "Using Python $(python_version "$MN_PYTHON_BIN") at $MN_PYTHON_BIN."
-      return
-    fi
-
-    print_warning "Managed Python fallback is disabled."
-    resolved="$(command -v "python${MN_MANAGED_PYTHON_VERSION}" 2>/dev/null || true)"
-    print_python_requirement_error "$resolved"
-    exit 1
   }
 
   function validate_selections() {
@@ -3748,15 +3775,15 @@ EOF
 
     if [ "${MN_CORE_STAGE_ONLY:-N}" != Y ]; then podman image tag "$image" mirror-neuron-core:latest; fi
     mkdir -p "$INSTALL_DIR"
-    "$MN_PYTHON_BIN" - "$INSTALL_METADATA_FILE" "$tag" "$image" "$image_digest" "$image_revision" <<'PY_METADATA'
+    mn_container_command "$INSTALL_DIR" "$image" python3 - "$INSTALL_METADATA_FILE" "$tag" "$image" "$image_digest" "$image_revision" "$MN_INSTALL_ROLE" <<'PY_METADATA'
 import json, os, sys, tempfile
 from pathlib import Path
 from datetime import datetime, timezone
 path = Path(sys.argv[1])
 metadata = json.loads(path.read_text()) if path.exists() else {}
-metadata.update(dict(zip(("core_release_tag", "core_image", "core_image_digest", "core_image_revision"), sys.argv[2:])))
+metadata.update(dict(zip(("core_release_tag", "core_image", "core_image_digest", "core_image_revision"), sys.argv[2:6])))
 metadata["updated_at"] = datetime.now(timezone.utc).isoformat()
-metadata["install_role"] = os.environ["MN_INSTALL_ROLE"]
+metadata["install_role"] = sys.argv[6]
 fd, name = tempfile.mkstemp(dir=path.parent, prefix=".install-metadata-")
 with os.fdopen(fd, "w") as stream:
     json.dump(metadata, stream, indent=2)
@@ -3786,7 +3813,6 @@ PY_METADATA
 
   function generate_mn_secret() {
     local secret
-    local python_fallback="${MN_PYTHON_BIN:-}"
 
     if command -v openssl >/dev/null 2>&1; then
       if secret="$(openssl rand -hex 32 2>/dev/null)" && [ -n "$secret" ]; then
@@ -3797,16 +3823,6 @@ PY_METADATA
 
     if command -v od >/dev/null 2>&1 && [ -r /dev/urandom ]; then
       if secret="$(od -An -N32 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')" && [ -n "$secret" ]; then
-        printf '%s\n' "$secret"
-        return 0
-      fi
-    fi
-
-    if [ -z "$python_fallback" ]; then
-      python_fallback="$(command -v "python${MN_MANAGED_PYTHON_VERSION}" 2>/dev/null || true)"
-    fi
-    if [ -n "$python_fallback" ]; then
-      if secret="$("$python_fallback" -c 'import secrets; print(secrets.token_hex(32))' 2>/dev/null)" && [ -n "$secret" ]; then
         printf '%s\n' "$secret"
         return 0
       fi
@@ -3869,7 +3885,6 @@ PY_METADATA
     local label="$2"
     local material="mirror-neuron:${label}:${token}"
     local digest
-    local python_fallback="${MN_PYTHON_BIN:-}"
 
     if command -v shasum >/dev/null 2>&1; then
       if digest="$(printf '%s' "$material" | shasum -a 256 2>/dev/null | awk '{print $1}')" && [ -n "$digest" ]; then
@@ -3892,17 +3907,7 @@ PY_METADATA
       fi
     fi
 
-    if [ -z "$python_fallback" ]; then
-      python_fallback="$(command -v "python${MN_MANAGED_PYTHON_VERSION}" 2>/dev/null || true)"
-    fi
-    if [ -n "$python_fallback" ]; then
-      if digest="$(printf '%s' "$material" | "$python_fallback" -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' 2>/dev/null)" && [ -n "$digest" ]; then
-        printf '%s\n' "$digest"
-        return 0
-      fi
-    fi
-
-    print_error "Need shasum, sha256sum, a working openssl, or python${MN_MANAGED_PYTHON_VERSION} to derive Redis credentials."
+    print_error "Need shasum, sha256sum, or a working openssl to derive Redis credentials."
     exit 1
   }
 
@@ -3992,6 +3997,8 @@ PY_METADATA
     cat >"$RUNTIME_COMPOSE_ENV" <<EOF
 COMPOSE_PROJECT_NAME=mirror-neuron
 COMPOSE_PROFILES=${profiles}
+MN_RUNTIME_SDK_IMAGE=${MN_BINARY_IMAGE}
+MN_SDK_PYTHON=${BIN_DIR}/mn-runtime-python
 MN_HOST_STATE_DIR=${INSTALL_DIR}
 MN_HOST_HOME_DIR=${MN_HOST_HOME_DIR}
 MN_HOST_ARTIFACTS_DIR=${MN_HOST_ARTIFACTS_DIR}
@@ -4026,14 +4033,14 @@ MN_NATIVE_SDK_GRPC_HOST=${MN_NATIVE_SDK_GRPC_HOST:-0.0.0.0}
 MN_NATIVE_SDK_GRPC_PORT=${MN_NATIVE_SDK_GRPC_PORT:-55052}
 MN_NATIVE_SDK_GRPC_ADVERTISE_HOST=${MN_NATIVE_SDK_GRPC_ADVERTISE_HOST:-${MN_NETWORK_ADVERTISE_HOST:-}}
 MN_NATIVE_SDK_GRPC_ADVERTISE_PORT=${MN_NATIVE_SDK_GRPC_ADVERTISE_PORT:-${MN_NATIVE_SDK_GRPC_PORT:-55052}}
-MN_NATIVE_SDK_GRPC_TARGET=${MN_NATIVE_SDK_GRPC_TARGET:-mn-native-sdk-grpc:55052}
+MN_NATIVE_SDK_GRPC_TARGET=${MN_NATIVE_SDK_GRPC_TARGET:-mn-native-sdk-grpc:${MN_NATIVE_SDK_GRPC_PROXY_PORT:-55052}}
 MN_RESOURCE_GC_ENABLED=${MN_RESOURCE_GC_ENABLED:-true}
 MN_RESOURCE_GC_INTERVAL_SECONDS=${MN_RESOURCE_GC_INTERVAL_SECONDS:-1800}
 MN_RESOURCE_GC_ORPHAN_GRACE_SECONDS=${MN_RESOURCE_GC_ORPHAN_GRACE_SECONDS:-3600}
 MN_RESOURCE_GC_BATCH_SIZE=${MN_RESOURCE_GC_BATCH_SIZE:-100}
 MN_DOCKER_WORKER_IMAGE_CACHE_TTL_SECONDS=${MN_DOCKER_WORKER_IMAGE_CACHE_TTL_SECONDS:-604800}
 MN_DOCKER_WORKER_IMAGE_CACHE_MAX_BYTES=${MN_DOCKER_WORKER_IMAGE_CACHE_MAX_BYTES:-21474836480}
-MN_NATIVE_SDK_GRPC_PROXY_PORT=${MN_NATIVE_SDK_GRPC_PROXY_PORT:-${MN_NATIVE_SDK_GRPC_PORT:-55052}}
+MN_NATIVE_SDK_GRPC_PROXY_PORT=${MN_NATIVE_SDK_GRPC_PROXY_PORT:-55052}
 MN_NATIVE_SDK_GRPC_PROXY_TARGET_HOST=${MN_NATIVE_SDK_GRPC_PROXY_TARGET_HOST:-host.containers.internal}
 MN_NATIVE_SDK_GRPC_PROXY_TARGET_PORT=${MN_NATIVE_SDK_GRPC_PROXY_TARGET_PORT:-${MN_NATIVE_SDK_GRPC_PORT:-55052}}
 MN_LITELLM_GATEWAY_BIND_HOST=${litellm_gateway_bind_host}
@@ -4164,32 +4171,35 @@ EOF
   mn_begin_runtime_install || return 1
   # Blueprint skill dependencies resolve from this index at runtime.
   mn_ensure_python_package_index_file
-  resolve_python_runtime
-  ensure_pip
   MN_BINARY_OLD_IMAGE="$(podman image inspect --format '{{.Id}}' mirror-neuron-core:latest 2>/dev/null || true)"
 
   print_step "Installing MirrorNeuron Core ${CORE_INSTALL_VERSION}"
   (MN_CORE_STAGE_ONLY=Y INSTALL_METADATA_FILE="$MN_BINARY_BACKUP/install_metadata.json" install_core_from_release) &
   spinner $! "Installing Core runtime"
-  mn_run_logged "Preparing SDK release" mn_prepare_released_sdk "$SDK_INSTALL_VERSION" "$INSTALL_CONTEXT_ENGINE" "$MOTIFS_INSTALL_VERSION" "$MN_BINARY_BACKUP/sdk" || return 1
+  MN_BINARY_IMAGE="$(core_gar_image_for_tag "$CORE_RELEASE_TAG")"
+  mkdir -p "$INSTALL_DIR/runtime-releases"
+  MN_BINARY_SDK_GENERATION="$(mktemp -d "$INSTALL_DIR/runtime-releases/runtime.XXXXXXXX")" || return 1
+  mn_run_logged "Preparing container SDK release" mn_prepare_container_sdk "$MN_BINARY_IMAGE" "$MN_BINARY_SDK_GENERATION" "$MN_BINARY_BACKUP/sdk" || return 1
   # Cache npm assets without switching the active site during preflight.
-  (MN_WEB_UI_PYTHON="$MN_PYTHON_BIN" MN_WEB_UI_STAGE_ONLY=Y mn_install_web_package "${MN_WEB_UI_DIST_DIR:-}") || return 1
+  (MN_WEB_UI_PYTHON=mn_binary_python MN_WEB_UI_STAGE_ONLY=Y mn_install_web_package "${MN_WEB_UI_DIST_DIR:-}") || return 1
   mn_binary_activate_install || return 1
   podman image tag "$(core_gar_image_for_tag "$CORE_RELEASE_TAG")" mirror-neuron-core:latest
   cp "$MN_BINARY_BACKUP/install_metadata.json" "$INSTALL_METADATA_FILE"
   print_step "Writing Compose runtime configuration"
   write_runtime_compose_files
 
-  print_step "Installing mn-sdk ${SDK_INSTALL_VERSION}"
-  (
-    "$MN_PYTHON_BIN" -m venv "$VENV_DIR" >/dev/null 2>&1
-    MN_SDK_RELEASE_STAGE="$MN_BINARY_BACKUP/sdk"
-    run_quiet "install-mn-sdk" mn_install_released_sdk "$SDK_INSTALL_VERSION" "$INSTALL_CONTEXT_ENGINE" "$MOTIFS_INSTALL_VERSION"
-  ) &
-  spinner $! "Installing mn-sdk and its host services"
-
-  mn_install_web_package "${MN_WEB_UI_DIST_DIR:-}"
-  mn_configure_installed_runtime
+  print_step "Activating container SDK ${SDK_INSTALL_VERSION}"
+  ln -s "runtime-releases/${MN_BINARY_SDK_GENERATION##*/}/venv" "$VENV_DIR" || return 1
+  MN_WEB_UI_PYTHON=mn_binary_python mn_install_web_package "${MN_WEB_UI_DIST_DIR:-}" || return 1
+  mn_install_container_runtime_launchers "$MN_BINARY_BACKUP/sdk" || return 1
+  function runtime_compose() {
+    MN_HOME="$INSTALL_DIR" "$BIN_DIR/mn-runtime" compose -- "$@"
+  }
+  if [ "$START_NOW" = Y ] && [ "$(uname -s)" = Linux ] && [ -d /run/systemd/system ]; then
+    function mn_start_installed_runtime() {
+      mn_run_runtime_start_command "$BIN_DIR/mn-runtime" boot-service --start
+    }
+  fi
 
   print_detail "SDK ${SDK_INSTALL_VERSION}; CLI ${CLI_INSTALL_VERSION}; API ${API_INSTALL_VERSION}; Web UI ${WEB_UI_INSTALL_VERSION}"
   if [ "$INSTALL_CLI" = "Y" ]; then
@@ -4235,7 +4245,10 @@ function mn_install_runtime() {
 # Catalog selection is independent of component installation/source modes.
 function mn_configure_blueprint_catalog() {
   local default=local value
-  if [ "$MN_INSTALL_MODE" = binary ]; then default=github; fi
+  if [ "$MN_INSTALL_MODE" = binary ]; then
+    default=github
+    export MN_BLUEPRINT_HOST_URL="${MN_BLUEPRINT_HOST_URL:-$MN_DEFAULT_BLUEPRINT_HOST_URL}"
+  fi
   export MN_BLUEPRINT_SOURCE="${MN_BLUEPRINT_SOURCE:-$default}"
   case "$MN_BLUEPRINT_SOURCE" in
   github | local) ;;

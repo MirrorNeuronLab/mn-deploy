@@ -131,7 +131,10 @@ the skills checkout's next final version, `1.3.61`; publishing and a new support
 snapshot remain part of the coordinated release. Existing snapshots are immutable.
 
 `mn-deploy` contains the release and developer installers and local service scripts for MirrorNeuron.
-`install.sh` installs released artifacts and Python packages.
+`install.sh` installs released Wasm clients and a Podman runtime. A clean macOS
+installation uses stock OS utilities, the managed Wasmtime executable for the
+client, and the Podman engine for execution. Production installation does not
+probe the system Python or Git executables, install uv, or require Homebrew.
 
 The current Compose template defaults LLM completion and embedding concurrency
 to five calls per model group (`MN_LITELLM_MAX_CONCURRENT_REQUESTS=5` and
@@ -139,18 +142,31 @@ to five calls per model group (`MN_LITELLM_MAX_CONCURRENT_REQUESTS=5` and
 also allow five parallel calls. Queue size and timeout settings are unchanged;
 historical installer support snapshots retain their released defaults.
 
-Current source uses Python 3.12 across the runtime, SDK components,
-agents, skills, and Membrane Python packages. Each install mode selects a native
-Python 3.12 interpreter or provisions the existing uv-managed private runtime.
-`--python` / `MN_PYTHON` selects an explicit interpreter; it must match
-`MN_MANAGED_PYTHON_VERSION` (default `3.12`). Package metadata requires Python
-3.12 or newer. Historical release support snapshots retain their original pins.
+Python 3.12 runs inside the released Core and SDK containers. The installer
+prepares a Linux SDK environment from the pinned SDK wheel, motifs and native
+Linux artifacts using the already downloaded Core image. The active environment
+under `MN_HOME/venv` points to a versioned runtime generation. The host
+`mn-runtime` launcher manages Podman and the client surfaces. Catalog Git
+operations run through the SDK service. A disconnected client can read a local
+or cached catalog and the public HTTPS hosted catalog.
 
-Reinstall resolves the base interpreter before replacing the virtual environment,
-so an active runtime virtual environment cannot invalidate the Python used by
-editable builds. A local-source install restores its previous environment if
+The developer installer selects a native Python 3.12 interpreter or provisions
+the existing uv-managed private runtime. Its `--python` / `MN_PYTHON` options
+must match `MN_MANAGED_PYTHON_VERSION` (default `3.12`). Package metadata
+requires Python 3.12 or newer.
+
+Production reinstall stages a replacement Linux environment inside Podman
+and switches the active generation after preflight. A failed activation restores
+the previous generation. Source reinstall resolves the base interpreter before
+replacing the virtual environment and restores its previous environment if
 package installation or import validation fails. Ordinary reinstall preserves
-Job data; upgrading Python does not require `--reset`.
+Job data.
+
+The production SDK service observes the container's available hardware. On macOS,
+Metal and desktop automation require a native host integration. The source
+installer remains available for workloads that depend on those native providers.
+Publish matching SDK and client-support artifacts before deploying the updated
+release installer. The release pipeline creates a new immutable support snapshot.
 
 ## Runtime uninstall cleanup (unreleased)
 
@@ -282,9 +298,9 @@ Start an existing engine or machine with:
 ./install.sh --start-podman
 ```
 
-Use `podman info` to check the selected container engine. GGUF models run
-directly on the host with native llama.cpp. macOS uses Metal, and Linux uses
-CUDA or Vulkan. Podman keeps its own workload container and volume storage.
+Use `podman info` to check the selected container engine. Source runtimes run
+GGUF models directly on the host with native llama.cpp, using Metal on macOS
+and CUDA or Vulkan on Linux. Podman keeps its own workload container and volume storage.
 When moving a node from Docker, stop its legacy MirrorNeuron Compose project
 before starting the Podman runtime so it can bind the configured ports.
 The runtime selects available Syncthing ports when the installer receives no
@@ -907,8 +923,8 @@ inventory. Install-support snapshots remain historical release records.
 
 ## Local model serving
 
-All six catalog models run with native llama.cpp on their selected Linux or
-macOS owner. Run `mn model add nano` to prepare Bolt and `mn model probe nano`
+With the native source runtime, the six catalog models run with llama.cpp on
+their selected Linux or macOS owner. Run `mn model add nano` to prepare Bolt and `mn model probe nano`
 to exercise its LiteLLM route. The first start downloads the GGUF weights
 into the model's host cache. Later starts reuse that cache. The SDK can
 provision a verified native binary or use `MN_LLAMA_SERVER`.

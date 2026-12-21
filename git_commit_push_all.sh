@@ -142,13 +142,21 @@ validate_repo_before_commit() {
 sync_branch_before_commit() {
   local branch="$1"
   local remote_ref="refs/remotes/origin/$branch"
-  local recovery_stash
+  local recovery_stash remote_status
 
   # Bulk publishing only syncs branches that already exist on origin; it never
   # creates remote branches, so a local-only branch must be handled explicitly.
-  if ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
-    echo "error: $branch does not exist on origin (local-only branch)." >&2
-    echo "Next: switch to a published branch (git switch main), or publish it with: git push -u origin $branch" >&2
+  if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+    :
+  else
+    remote_status=$?
+    if [ "$remote_status" -eq 2 ]; then
+      echo "error: $branch does not exist on origin (local-only branch)." >&2
+      echo "Next: switch to a published branch (git switch main), or publish it with: git push -u origin $branch" >&2
+    else
+      echo "error: could not check origin for $branch (git ls-remote exited $remote_status)." >&2
+      echo "Next: check the remote URL, network connection, and authentication; for SSH, verify your GitHub SSH key access." >&2
+    fi
     return 1
   fi
 

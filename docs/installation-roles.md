@@ -7,14 +7,19 @@ home and each installed command remembers its home.
 | ----------------------------- | --------- | ------------------------------------------------------------------------ | --------------- |
 | `./install.sh`                | `full`    | CLI/API surface and runtime node                                         | `~/.mn`         |
 | `./install.sh --no-runtime`   | `client`  | Wasm CLI, API and client support on host Wasmtime                        | `~/.mn`         |
-| `./install.sh --runtime-only` | `runtime` | Core, native runtime, Redis, Compose and selected execution dependencies | `~/.mn-runtime` |
+| `./install.sh --runtime-only` | `runtime` | Core, SDK, Redis, and selected execution dependencies in Podman | `~/.mn-runtime` |
 
-The Rust CLI and API call `mn-client-support` through the versioned WIT interface over an authenticated loopback connection. Support connects to Core over `mirrorneuron.runtime.v1.RuntimeControlService`. Its build includes a copy of the runtime protobuf. Execution nodes install `mirrorneuron-runtime` and its Python worker SDK.
+The Rust CLI and API call `mn-client-support` through the versioned WIT interface over an authenticated loopback connection. Support connects to Core over `mirrorneuron.runtime.v1.RuntimeControlService`. Its build includes a copy of the runtime protobuf. Production execution nodes install the Linux SDK and its Python environment using the pinned Core image, and run the SDK control service in Podman. The host lifecycle launcher is a released Rust executable.
 
-Full and runtime installs place the Bytecode Alliance WAC executable in
-`MN_HOME/bin`. The native runtime uses it to link WebAssembly blueprint workers
+Full and runtime installs stage the Bytecode Alliance WAC executable in the
+Linux SDK environment. The runtime uses it to link WebAssembly blueprint workers
 to their declared skill components during preparation. Reinstalls verify the
 managed binary against the pinned release digest and download it when needed.
+
+The production client requires Wasmtime and the runtime requires Podman. Python,
+pip and Git run inside Podman. Git repository catalog operations use the connected
+runtime. A client without a connection can read an existing local catalog or the
+public HTTPS hosted catalog.
 
 The role flags are mutually exclusive. All modes support client-only installation. The runtime-only role is available in binary mode. Client-only installation installs three WASI components, stock Wasmtime and user-owned state under `MN_HOME`. `install.sh` downloads versioned Wasm assets from GAR. `install_dev.sh` builds from the three sibling checkouts by default or from their Git refs with `--mode github`.
 
@@ -70,8 +75,8 @@ and `DELETE /api/v1/nodes/{node_id}`.
 
 ## Runtime ownership
 
-`mirrorneuron-runtime` lives in `mn-python-sdk/packages/runtime` and imports as
-`mn_runtime`. It owns host lifecycle, native service hosting, model/storage
+The runtime service lives in `mn-sdk/rust/crates/runtime` with Python domain
+providers in `mn-sdk/python/mn_sdk/host`. It owns host lifecycle, SDK service hosting, model/storage
 monitors, context-service startup, blueprint catalogs, preparation hooks,
 dependency setup, durable preparation operations, and delivery observation.
 Core owns membership, admission, scheduling, execution, persistence and ownership.
@@ -80,8 +85,8 @@ Neither surface package depends on the runtime package; runtime modules never
 import either surface package.
 
 Core's exposed gRPC endpoint serves the versioned runtime-control gateway. It
-terminates the runtime credential and delegates host work to its private native
-service. Peer forwarding uses registered Core membership and separate federation
+terminates the runtime credential and delegates work to the SDK service on the
+runtime Compose network. Peer forwarding uses registered Core membership and separate federation
 credentials. Required capabilities cover catalog, preparation, durable operations,
 events, artifacts, uploads, job UIs, membership and MCP. Incompatible nodes fail
 with an upgrade instruction instead of selecting another transport.
@@ -142,9 +147,9 @@ That test uses two private Core/native processes, temporary Redis containers,
 independent credentials and ephemeral ports; it never attaches to an installed
 node. A skipped live gate is not release acceptance.
 
-The coordinated installer pins are Core `v1.4.1`, Python SDK/runtime/CLI/API
-`1.4.8`, and support snapshot `v1.4.15`. These artifacts must be published together
-before the binary defaults can be consumed from the public package registry.
+Use the coordinated Core, SDK, Wasm client-support and installer-support pins
+from the release pipeline. Matching SDK and client-support artifacts must be
+published before the updated binary installer can use the containerized runtime.
 
 `bash scripts/release.sh check-runtime --two-runtimes` runs all required local
 checks, clean wheel builds and the provisioned acceptance test. `release.sh all`

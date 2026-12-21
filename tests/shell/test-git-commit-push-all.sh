@@ -52,6 +52,26 @@ test "$(git -C "$TARGET" rev-parse refs/tags/sync-test-tag)" = \
   "$(git -C "$PUBLISHER" rev-parse refs/tags/sync-test-tag)"
 grep -q "Fetching latest changes and tags" "$OUTPUT"
 
+# A missing branch and an inaccessible remote need different instructions.
+git -C "$TARGET" switch -c local-only >/dev/null
+if "$HELPER_DIR/git_commit_push_all.sh" >"$OUTPUT" 2>&1; then
+  echo "expected an unpublished branch to fail" >&2
+  exit 1
+fi
+grep -q 'local-only does not exist on origin' "$OUTPUT"
+git -C "$TARGET" switch main >/dev/null
+git -C "$TARGET" remote set-url origin "$TEST_ROOT/missing.git"
+if "$HELPER_DIR/git_commit_push_all.sh" >"$OUTPUT" 2>&1; then
+  echo "expected an inaccessible remote to fail" >&2
+  exit 1
+fi
+grep -q 'could not check origin for main' "$OUTPUT"
+if grep -q 'does not exist on origin (local-only branch)' "$OUTPUT"; then
+  echo "remote failure was incorrectly reported as a missing branch" >&2
+  exit 1
+fi
+git -C "$TARGET" remote set-url origin "$REMOTE"
+
 printf '%s\n' "published duplicate" >"$PUBLISHER/value.txt"
 git -C "$PUBLISHER" add value.txt
 git -C "$PUBLISHER" commit -m "published duplicate" >/dev/null
