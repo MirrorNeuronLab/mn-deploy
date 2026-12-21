@@ -3,10 +3,10 @@
 The installer supports three roles. `MN_HOME` overrides the default
 home and each installed command remembers its home.
 
-| Command                       | Role      | Installed components                                                     | Default home    |
-| ----------------------------- | --------- | ------------------------------------------------------------------------ | --------------- |
-| `./install.sh`                | `full`    | CLI/API surface and runtime node                                         | `~/.mn`         |
-| `./install.sh --no-runtime`   | `client`  | Wasm CLI, API and client support on host Wasmtime                        | `~/.mn`         |
+| Command                       | Role      | Installed components                                            | Default home    |
+| ----------------------------- | --------- | --------------------------------------------------------------- | --------------- |
+| `./install.sh`                | `full`    | CLI/API surface and runtime node                                | `~/.mn`         |
+| `./install.sh --no-runtime`   | `client`  | Wasm CLI, API and client support on host Wasmtime               | `~/.mn`         |
 | `./install.sh --runtime-only` | `runtime` | Core, SDK, Redis, and selected execution dependencies in Podman | `~/.mn-runtime` |
 
 The Rust CLI and API call `mn-client-support` through the versioned WIT interface over an authenticated loopback connection. Support connects to Core over `mirrorneuron.runtime.v1.RuntimeControlService`. Its build includes a copy of the runtime protobuf. Production execution nodes install the Linux SDK and its Python environment using the pinned Core image, and run the SDK control service in Podman. The host lifecycle launcher is a released Rust executable.
