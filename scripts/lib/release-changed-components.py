@@ -1123,9 +1123,9 @@ def registry_manifest_digest(args, kind, tag):
 def publish_image_with_podman(args, workspace, component, target, directory):
     """Build a multi-arch manifest list with Podman and push it to every tag.
 
-    Membrane uses its cross-compiling Containerfile; Core's foreign platform runs
-    under the Podman machine's QEMU emulation. The pushed digest is recorded in
-    the same metadata file the buildx path writes.
+    Membrane uses its cross-compiling Containerfile. On ARM, Core's Rust host
+    is cross-compiled for amd64 while its runtime stages use QEMU. The pushed
+    digest is recorded in the same metadata file the buildx path writes.
     """
     kind = component["kind"]
     image = docker_image(args, kind)
@@ -1155,8 +1155,6 @@ def publish_image_with_podman(args, workspace, component, target, directory):
         ]
     else:
         command += [
-            "--file",
-            str(target / "Dockerfile"),
             "--build-arg",
             "CORE_RELEASE_TAG=" + component["version"],
             "--build-arg",
@@ -1164,7 +1162,23 @@ def publish_image_with_podman(args, workspace, component, target, directory):
             "--build-arg",
             "ERL_AFLAGS=+JMsingle true",
         ]
-    run(*command, str(target))
+    with tempfile.TemporaryDirectory(prefix="mn-core-build-") as build_dir:
+        if kind == "core":
+            dockerfile = target / "Dockerfile"
+            if (
+                os.uname().machine in ("arm64", "aarch64")
+                and args.qemu != "never"
+                and "linux/amd64" in (p.strip() for p in args.platforms.split(","))
+            ):
+                dockerfile = Path(build_dir) / "Dockerfile"
+                run(
+                    sys.executable,
+                    LIB / "core-cross-dockerfile.py",
+                    target / "Dockerfile",
+                    dockerfile,
+                )
+            command += ["--file", str(dockerfile)]
+        run(*command, str(target))
     with tempfile.TemporaryDirectory(prefix="mn-podman-auth-") as private:
         # A private auth file keeps the token out of the user's Podman config.
         authfile = Path(private) / "auth.json"

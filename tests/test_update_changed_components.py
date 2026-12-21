@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from types import SimpleNamespace
 import zipfile
 
 import pytest
@@ -27,6 +28,52 @@ def module(name):
 
 repair = module("release-changed-components.py")
 indexer = module("python-package-index.py")
+
+
+@pytest.mark.parametrize(
+    "arch, qemu, platforms, cross",
+    [
+        ("arm64", "auto", "linux/amd64,linux/arm64", True),
+        ("arm64", "never", "linux/amd64,linux/arm64", False),
+        ("arm64", "auto", "linux/arm64", False),
+        ("x86_64", "auto", "linux/amd64,linux/arm64", False),
+    ],
+)
+def test_changed_core_podman_uses_cross_builder_on_arm(
+    tmp_path, monkeypatch, arch, qemu, platforms, cross
+):
+    target = tmp_path / "source"
+    target.mkdir()
+    source = (SCRIPTS.parent.parent / "MirrorNeuron/Dockerfile").read_text()
+    (target / "Dockerfile").write_text(source)
+    args = argparse.Namespace(
+        project="project", location="region", docker_repository="runtime",
+        update_latest=False, platforms=platforms, qemu=qemu,
+    )
+    component = {"kind": "core", "repo": "MirrorNeuron", "version": "v1.2.3"}
+    monkeypatch.setattr(repair.os, "uname", lambda: SimpleNamespace(machine=arch))
+    monkeypatch.setattr(repair, "git", lambda *args: "revision")
+    real_subprocess_run = subprocess.run
+
+    def subprocess_run(command, **kwargs):
+        if command[:3] == ["podman", "manifest", "exists"]:
+            return SimpleNamespace(returncode=1)
+        return real_subprocess_run(command, **kwargs)
+
+    monkeypatch.setattr(repair.subprocess, "run", subprocess_run)
+    real_run = repair.run
+
+    def run(*command, **kwargs):
+        if command[:2] == ("podman", "build"):
+            dockerfile = Path(command[command.index("--file") + 1])
+            assert ("FROM --platform=linux/arm64" in dockerfile.read_text()) == cross
+            assert command[-1] == str(target)
+            raise RuntimeError("build observed")
+        return real_run(*command, **kwargs)
+
+    monkeypatch.setattr(repair, "run", run)
+    with pytest.raises(RuntimeError, match="build observed"):
+        repair.publish_image_with_podman(args, tmp_path, component, target, tmp_path)
 
 
 def git(repo, *args):

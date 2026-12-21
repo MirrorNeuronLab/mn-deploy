@@ -497,6 +497,9 @@ under their existing numeric/`v` tags. Docker `latest` is updated only with
 `--update-latest`; Docker repositories with immutable tags reject repairs.
 Published Python and npm versions are immutable.
 
+For Podman builds on ARM hosts, Core's Rust host is cross-compiled for amd64;
+the remaining amd64 image stages run under the Podman machine's emulation.
+
 A client-only release builds the three Rust checkouts together and publishes their
 Wasm components to GAR under one version. With `--publish-scripts`, the public
 client installer and its checksum advance to that version. Development installs
