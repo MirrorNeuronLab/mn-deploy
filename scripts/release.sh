@@ -145,7 +145,7 @@ prepare_install_support_snapshot() {
   local support_dir="${DEPLOY_DIR}/install_support/${TAG}"
 
   if [[ ! -d "$support_dir" ]]; then
-    "${DEPLOY_DIR}/save_install_support.sh" --version "$TAG"
+    "${SCRIPT_DIR}/save_install_support.sh" --version "$TAG"
     return
   fi
 

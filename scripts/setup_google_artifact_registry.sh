@@ -2,19 +2,19 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT="${MN_GAR_PROJECT:-}"
 LOCATION="${MN_GAR_LOCATION:-us-central1}"
 REPOSITORY="${MN_GAR_REPOSITORY:-agent-skills}"
 NPM_REPOSITORY="${MN_GAR_NPM_REPOSITORY:-mirrorneuron-npm}"
 GENERIC_REPOSITORY="${MN_GAR_GENERIC_REPOSITORY:-mirrorneuron-binaries}"
 DOCKER_REPOSITORY="${MN_GAR_DOCKER_REPOSITORY:-mirrorneuron-runtime}"
-VENV_DIR="${MN_GAR_PUBLISH_VENV:-${SCRIPT_DIR}/.venv-gar-publish}"
+VENV_DIR="${MN_GAR_PUBLISH_VENV:-${DEPLOY_DIR}/.venv-gar-publish}"
 PYTHON_BIN="${MN_GAR_SETUP_PYTHON:-python3}"
 
 usage() {
   cat <<EOF
-Usage: ./setup_google_artifact_registry.sh --project PROJECT [options]
+Usage: ./scripts/setup_google_artifact_registry.sh --project PROJECT [options]
 
 Prepare standard GAR repositories for MirrorNeuron-owned packages.
 

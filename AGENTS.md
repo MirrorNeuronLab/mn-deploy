@@ -16,16 +16,18 @@ installation or cleanup.
 - `install_dev.sh`: local and GitHub source installations.
 - `scripts/dev/prepare-dev-toolchain.sh`: developer WASI toolchain setup.
 - `uninstall.sh`: runtime and installed-component removal.
-- `server.sh`: installed local service lifecycle.
-- `setup.sh` prepares the local environment. `scripts/dev/prepare-test-cluster.sh` is a cluster test helper.
+- `scripts/prepare_dev.sh` prepares the development host tools.
+- `scripts/dev/prepare-test-cluster.sh` is a cluster test helper.
 - `docker-compose.yml`: current runtime service template.
 - `install_support/<version>/`: immutable release snapshots consumed by
   versioned/URL installs.
 - `package-index/python-packages.toml`: published Python package inventory.
-- `save_install_support.sh`: creates versioned support snapshots.
-- `scripts/` holds only the entry point `release.sh`: `all` (full release),
-  `changed` (update-only release, `--plan` then `--apply`) and `check-runtime`.
-  Everything else lives in subfolders: `publish/` (one publisher per kind plus
+- `scripts/save_install_support.sh`: creates versioned support snapshots.
+- `scripts/setup_google_artifact_registry.sh`: provisions GAR repositories and
+  the publishing environment.
+- `scripts/release.sh` provides `all` (full release), `changed` (update-only release,
+  `--plan` then `--apply`) and `check-runtime`. Additional supporting tools live
+  in subfolders: `publish/` (one publisher per kind plus
   `publish-component.sh`), `release/` (shared shell libraries and
   `client-artifacts.sh`), `lib/` (Python release helpers) and `dev/` (developer
   and operations tools).

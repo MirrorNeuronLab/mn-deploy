@@ -3,7 +3,7 @@
 One public GAR project, `mirrorneuron-public-packages` in `us-central1`, is the
 only source a production `install.sh` reads MirrorNeuron artifacts from. GAR
 keeps one format per repository, so the project has four. All are
-anonymous-read; `setup_google_artifact_registry.sh` creates them.
+anonymous-read; `scripts/setup_google_artifact_registry.sh` creates them.
 
 ## What is published, in which format
 
@@ -119,7 +119,7 @@ Run this from `mn-deploy`:
 cd $HOME/Projects/mirror-neuron-set/mn-deploy
 
 PATH="$HOME/google-cloud-sdk/bin:$PATH" \
-./setup_google_artifact_registry.sh \
+./scripts/setup_google_artifact_registry.sh \
   --project mirrorneuron-public-packages \
   --location us-central1 \
   --repository agent-skills \
@@ -381,7 +381,7 @@ ROLE                               MEMBERS
 
 ## Troubleshooting
 
-If `setup_google_artifact_registry.sh` says ADC is missing, rerun:
+If `scripts/setup_google_artifact_registry.sh` says ADC is missing, rerun:
 
 ```bash
 $HOME/google-cloud-sdk/bin/gcloud auth application-default login

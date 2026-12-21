@@ -61,14 +61,29 @@ mn-api
 ```
 
 Use `mn node add local --runtime-home ~/.mn-runtime` for separately installed
-local parts. Runtime-only hosts use `~/.mn-runtime/bin/mn-runtime` or `server.sh`
+local parts. Runtime-only hosts use `~/.mn-runtime/bin/mn-runtime` or `~/.mn-runtime/server.sh`
 for lifecycle management. Runtime nodes share a cluster; surfaces never become
 compute nodes. See the [complete role, connection, lifecycle and release contract](docs/installation-roles.md).
 
 ### Developer installs
 
-From the `mn-deploy` checkout, run `./install_dev.sh` for a full source install or
-`./install_dev.sh --no-runtime` for the Wasm clients. The default uses the sibling
+From the `mn-deploy` checkout, prepare a new development host and install from source:
+
+```bash
+./scripts/prepare_dev.sh
+./install_dev.sh
+```
+
+The preparation script checks the native C/C++ build tools, installs missing tools
+using the host package manager, prepares Rust with rustup, uv and Python 3.12,
+Node.js and npm, the WASI SDK, and Podman. It supports macOS and Linux
+(APT, DNF and Pacman), including ARM64 Spark hosts. Package installation may
+require sudo. On macOS, install the Xcode Command Line Tools and Homebrew first.
+The script reuses working tools and caches the checksum-verified Node.js 24
+distribution when the host Node.js version is incompatible with the Web UI.
+The source installer finds the prepared tools automatically.
+
+Run `./install_dev.sh --no-runtime` for the Wasm clients. The default uses the sibling
 checkouts. Set `MN_CLIENT_SOURCE_ROOT` to select a different client workspace.
 A missing `mn-client-support` sibling is cloned from `main`. Use
 `./install_dev.sh --mode github` for GitHub sources and `--help-all` for options.
@@ -79,9 +94,9 @@ managed model downloads and their Podman cache volumes without reinstalling.
 Use `./install_dev.sh --reset --clear-models` to clear both. Each command
 requires typing `YES`.
 
-Install Rust with rustup. Run `./scripts/dev/prepare-dev-toolchain.sh` to prepare the Rust
-`wasm32-wasip2` target, the WASI C toolchain used to build `mn-api`, and Podman.
-The script installs Podman if needed and verifies its API before reporting success.
+The full preparation invokes `./scripts/dev/prepare-dev-toolchain.sh` to prepare
+the Rust `wasm32-wasip2` target, the WASI C toolchain used to build `mn-api`, and
+Podman. This helper installs Podman if needed and verifies its API before reporting success.
 On Linux (including ARM64 Spark) and macOS, it downloads the host's pinned
 WASI SDK, verifies its SHA-256 checksum, and caches it under
 `${XDG_DATA_HOME:-$HOME/.local/share}/mirrorneuron/dev`. Subsequent builds
@@ -102,9 +117,8 @@ This writes `mn.wasm`, `mn-api.wasm`, `mn-client-support.wasm`, and their
 checksums. Run `./scripts/publish/publish-component.sh clients --version vX.Y.Z` to preview the GAR
 packages. Add `--apply` to publish and verify them.
 
-The developer `setup.sh` shortcut builds the same clients and exposes them through
-`~/.local/bin`. An offline release install accepts `MN_CLIENT_DIST_DIR=/path/to/dist`
-and `MN_WASMTIME_BIN=/path/to/wasmtime`.
+An offline release install accepts `MN_CLIENT_DIST_DIR=/path/to/dist` and
+`MN_WASMTIME_BIN=/path/to/wasmtime`.
 
 ## Current contracts
 
@@ -401,9 +415,9 @@ Install from GitHub repositories:
 Check or control installed services:
 
 ```bash
-./server.sh status
-./server.sh start
-./server.sh stop
+mn-runtime status
+mn-runtime start
+mn-runtime stop
 ```
 
 Clear runtime Redis state:
@@ -475,7 +489,7 @@ Run these commands from the `mn-deploy` checkout. Each accepts `--help`.
 | `scripts/release/client-artifacts.sh`  | Build Wasm clients with `clients`, validate a release `tag`, create a source `zip`, or `check` artifact files.                   |
 | `scripts/dev/clear-runtime-redis.sh`   | Clear the selected Redis database or all Redis state after confirmation.                                                         |
 
-The Python publisher path printed by `setup_google_artifact_registry.sh` also forwards to `scripts/publish/publish-component.sh python`.
+The Python publisher path printed by `scripts/setup_google_artifact_registry.sh` also forwards to `scripts/publish/publish-component.sh python`.
 
 ## Publish changed components without advancing the runtime release
 
@@ -637,7 +651,7 @@ see [Google's npm package contract](https://docs.cloud.google.com/artifact-regis
   Create a release snapshot with:
 
   ```bash
-  ./save_install_support.sh --version v1.2.8
+  ./scripts/save_install_support.sh --version v1.2.8
   ```
 
 - For URL installs without a local checkout, the installer downloads the
@@ -665,7 +679,7 @@ ensure-context-engine` performs the same package preparation for an existing
 - GAR setup:
 
   ```bash
-  ./setup_google_artifact_registry.sh \
+  ./scripts/setup_google_artifact_registry.sh \
     --project mirrorneuron-public-packages \
     --location us-central1 \
     --repository agent-skills \

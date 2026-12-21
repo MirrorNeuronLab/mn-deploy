@@ -2,14 +2,14 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION=""
 WEB_UI_VERSION=""
 FORCE="N"
 
 usage() {
   cat <<EOF
-Usage: ./save_install_support.sh --version v1.2.24 [--web-ui-version v1.2.24] [--force]
+Usage: ./scripts/save_install_support.sh --version v1.2.24 [--web-ui-version v1.2.24] [--force]
 
 Copy installer support files from this mn-deploy checkout into
 install_support/<version>/.
@@ -113,9 +113,9 @@ if [[ -n "$WEB_UI_VERSION" ]]; then
   validate_version "$WEB_UI_VERSION"
 fi
 
-compose_source="${SCRIPT_DIR}/docker-compose.yml"
-package_index_source="${SCRIPT_DIR}/package-index/python-packages.toml"
-support_dir="${SCRIPT_DIR}/install_support/${VERSION}"
+compose_source="${DEPLOY_DIR}/docker-compose.yml"
+package_index_source="${DEPLOY_DIR}/package-index/python-packages.toml"
+support_dir="${DEPLOY_DIR}/install_support/${VERSION}"
 compose_target="${support_dir}/docker-compose.yml"
 package_index_target="${support_dir}/package-index/python-packages.toml"
 

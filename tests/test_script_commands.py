@@ -113,13 +113,18 @@ def test_membrane_cross_build_matches_the_engine_image():
 
 
 def test_registry_setup_example_reaches_python_publisher():
-    setup = (SCRIPTS.parent / "setup_google_artifact_registry.sh").read_text()
+    setup = (SCRIPTS / "setup_google_artifact_registry.sh").read_text()
     assert "./scripts/publish/publish-component.sh python --apply" in setup
 
 
-def test_scripts_folder_keeps_only_the_release_entry_point():
-    entries = sorted(p.name for p in SCRIPTS.iterdir() if p.is_file())
-    assert entries == ["release.sh"]
+def test_scripts_folder_contains_the_public_entry_points():
+    entries = sorted(p.name for p in SCRIPTS.glob("*.sh") if p.is_file())
+    assert entries == [
+        "prepare_dev.sh",
+        "release.sh",
+        "save_install_support.sh",
+        "setup_google_artifact_registry.sh",
+    ]
 
 
 def test_tag_writes_ci_outputs_after_validation(tmp_path):

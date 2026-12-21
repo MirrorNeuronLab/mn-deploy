@@ -3,12 +3,15 @@
 import hashlib
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import sys
 import tarfile
 
 import pytest
 
 PREPARE = Path(__file__).resolve().parents[1] / "scripts/dev/prepare-dev-toolchain.sh"
+PREPARE_HOST = PREPARE.parents[1] / "prepare_dev.sh"
 
 
 @pytest.mark.parametrize(
@@ -104,3 +107,146 @@ cp "$HOME/payload" "$2"''',
     assert Path(explicit.stdout.strip()) == sdk_bin.parent
     url = f"https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/{name}.tar.gz"
     assert (tmp_path / "urls").read_text().splitlines() == [url, url]
+
+
+def test_full_host_preparation_installs_missing_tools_and_reuses_them(tmp_path):
+    scripts = tmp_path / "scripts"
+    (scripts / "dev").mkdir(parents=True)
+    script = scripts / PREPARE_HOST.name
+    shutil.copyfile(PREPARE_HOST, script)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+
+    def executable(path, lines):
+        path.write_text("#!/bin/sh\n" + lines + "\n")
+        path.chmod(0o755)
+
+    # Keep the test independent of installed tool versions or package managers.
+    for name in (
+        "bash",
+        "sh",
+        "awk",
+        "grep",
+        "dirname",
+        "mkdir",
+        "mktemp",
+        "cp",
+        "mv",
+        "rm",
+        "tar",
+        "gzip",
+        "chmod",
+    ):
+        (tools / name).symlink_to(shutil.which(name))
+    if checksum := shutil.which("sha256sum"):
+        (tools / "sha256sum").symlink_to(checksum)
+    else:
+        (tools / "sha256sum").write_text(
+            f"#!{sys.executable}\nimport hashlib, sys\nprint(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())\n"
+        )
+        (tools / "sha256sum").chmod(0o755)
+    executable(
+        tools / "uname", 'if [ "$1" = -s ]; then echo Linux; else echo aarch64; fi'
+    )
+    executable(tools / "id", "echo 0")
+    executable(tools / "git", "exit 0")
+    executable(tools / "node", "exit 1")  # An unsupported system Node.js.
+    executable(
+        tools / "apt-get",
+        """echo "apt-get $*" >> "$HOME/calls"
+if [ "$1" = install ]; then
+  for tool in cc c++ make cmake pkg-config; do cp "$HOME/fixtures/ok" "$HOME/tools/$tool"; done
+fi""",
+    )
+    executable(fixtures / "ok", "exit 0")
+    executable(fixtures / "rustup", "exit 0")
+    executable(fixtures / "rustc", "echo rustc 1.100.0")
+    executable(fixtures / "cargo", "echo cargo 1.100.0")
+    executable(
+        fixtures / "rustup.sh",
+        """mkdir -p "$CARGO_HOME/bin"
+for tool in rustup rustc cargo; do cp "$HOME/fixtures/$tool" "$CARGO_HOME/bin/$tool"; done""",
+    )
+    executable(fixtures / "python3.12", "echo 3.12")
+    executable(
+        fixtures / "uv",
+        """if [ "$1" = python ]; then
+  cp "$HOME/fixtures/python3.12" "$UV_PYTHON_BIN_DIR/python3.12"
+else echo uv 1.0; fi""",
+    )
+    executable(fixtures / "uv.sh", 'cp "$HOME/fixtures/uv" "$UV_UNMANAGED_INSTALL/uv"')
+    executable(
+        tools / "curl",
+        '''while [ "$1" != -o ]; do
+  case "$1" in https://*) url=$1;; esac
+  shift
+done
+echo "$url" >> "$HOME/calls"
+case "$url" in
+  https://sh.rustup.rs) file=rustup.sh;;
+  https://astral.sh/uv/install.sh) file=uv.sh;;
+  */SHASUMS256.txt) file=node-shasums.txt;;
+  */node-v24.24.0-linux-arm64.tar.gz) file=node.tar.gz;;
+  *) exit 1;;
+esac
+cp "$HOME/fixtures/$file" "$2"''',
+    )
+    executable(
+        scripts / "dev" / PREPARE.name,
+        'echo WASI >> "$HOME/calls"; echo /cached/wasi-sdk',
+    )
+    name = "node-v24.24.0-linux-arm64"
+    node_bin = fixtures / name / "bin"
+    node_bin.mkdir(parents=True)
+    executable(node_bin / "node", 'if [ "$1" = --version ]; then echo v24.24.0; fi')
+    executable(node_bin / "npm", "echo 11.0.0")
+    archive = fixtures / "node.tar.gz"
+    with tarfile.open(archive, "w:gz") as payload:
+        payload.add(node_bin.parent, arcname=name)
+    valid = archive.read_bytes()
+    (fixtures / "node-shasums.txt").write_text(
+        f"{hashlib.sha256(valid).hexdigest()}  {name}.tar.gz\n"
+    )
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": str(tools),
+        "CARGO_HOME": str(tmp_path / "cargo"),
+        "XDG_DATA_HOME": str(tmp_path / "data"),
+    }
+
+    def prepare():
+        return subprocess.run(
+            [str(tools / "bash"), str(script)],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+
+    archive.write_bytes(b"incomplete download")
+    result = prepare()
+    assert result.returncode and "Node.js archive checksum failed" in result.stderr
+    assert "WASI" not in (tmp_path / "calls").read_text()
+    node = tmp_path / "data/mirrorneuron/dev/node24/bin/node"
+    assert not node.exists()
+
+    archive.write_bytes(valid)
+    result = prepare()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Developer host is ready" in result.stdout
+    assert node.is_file()
+    assert (tmp_path / "cargo/bin/cargo").exists()
+    assert (tmp_path / ".local/bin/python3.12").exists()
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert any(
+        call.startswith("apt-get install") and "build-essential" in call
+        for call in calls
+    )
+    assert calls.count("https://sh.rustup.rs") == 1
+    assert calls.count("https://astral.sh/uv/install.sh") == 1
+
+    result = prepare()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "calls").read_text().splitlines() == [*calls, "WASI"]

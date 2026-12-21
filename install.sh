@@ -3163,7 +3163,7 @@ function mn_install_wasm_clients() (
   mn_stage_client_commands "$stage" "${commands[@]}" || return 1
   "$stage/bin/wasmtime" run -C cache=n "$stage/bin/mn-client-support.wasm" --print-launcher >"$stage/launcher" || return 1
   if [ "${MN_INSTALL_MODE:-}" = binary ] && grep -Eq '(^|[[:space:]])git[[:space:]]+clone([[:space:]]|$)' "$stage/launcher"; then
-    print_error "The selected Wasm client-support release uses host Git. Select a release with runtime catalog support."
+    print_error "The selected Wasm client-support release is incompatible: blueprint catalog Git operations must run inside the runtime container. Select a newer client-support release with runtime catalog support."
     return 1
   fi
   chmod 755 "$stage/launcher"

@@ -70,7 +70,7 @@ All release artifacts live in the `mirrorneuron-public-packages` project in
 Prepare missing repositories and the local Python publishing environment once:
 
 ```bash
-./setup_google_artifact_registry.sh \
+./scripts/setup_google_artifact_registry.sh \
   --project mirrorneuron-public-packages \
   --location us-central1 \
   --repository agent-skills \

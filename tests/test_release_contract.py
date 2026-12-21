@@ -1,5 +1,6 @@
 """Offline release-policy regressions using isolated Git repositories and wheels."""
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -101,16 +102,28 @@ printf '%s %s\n' "$2" "$MN_CLIENT_RELEASE_VERSION" > "$3/wasm32-wasip2/release/$
         commit(repo)
         git(repo, "tag", "v2.0.1")
     engine = tools / "wasmtime"
-    engine.write_text('#!/bin/bash\ncat "${@: -2:1}"\n')
+    engine.write_text("""#!/bin/bash
+if [ "${@: -1}" = --print-launcher ]; then
+    printf '#!/bin/bash\\n%s\\n' "${TEST_LAUNCHER:-exec wasmtime}"
+else
+    cat "${@: -2:1}"
+fi
+""")
     engine.chmod(0o755)
     build_log = tmp_path / "builds"
+    upload_log = tmp_path / "uploads"
+    gcloud = tools / "gcloud"
+    gcloud.write_text('#!/bin/sh\necho upload >> "$UPLOAD_LOG"\nexit 1\n')
+    gcloud.chmod(0o755)
     env = {
         **os.environ,
         "MN_CLIENT_SOURCE_ROOT": str(tmp_path),
         "XDG_CACHE_HOME": str(tmp_path / "cache"),
         "MN_WASMTIME_BIN": str(engine),
+        "WASI_SDK_PATH": str(tools),
         "BUILD_LOG": str(build_log),
-        "MN_GCLOUD_BIN": "false",
+        "UPLOAD_LOG": str(upload_log),
+        "MN_GCLOUD_BIN": str(gcloud),
     }
     publish = [
         SCRIPTS / "publish/publish-component.sh",
@@ -124,15 +137,82 @@ printf '%s %s\n' "$2" "$MN_CLIENT_RELEASE_VERSION" > "$3/wasm32-wasip2/release/$
         result = subprocess.run(publish, env=env, capture_output=True, text=True)
         assert result.returncode == 1, result.stderr
     assert build_log.read_text().splitlines() == ["mn-client-support", "mn", "mn-api"]
+    assert upload_log.read_text().splitlines() == ["upload", "upload"]
     cached = list((tmp_path / "cache").rglob("*.wasm"))
     assert sorted(path.name for path in cached) == [
         "mn-api.wasm",
         "mn-client-support.wasm",
         "mn.wasm",
     ]
+    result = subprocess.run(
+        publish,
+        env={**env, "TEST_LAUNCHER": 'GIT_TERMINAL_PROMPT=0 git clone "$repo"'},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert "still uses host Git" in result.stderr
+    assert upload_log.read_text().splitlines() == ["upload", "upload"]
     cached[0].write_bytes(b"corrupt")
     result = subprocess.run(publish, env=env, capture_output=True, text=True)
     assert result.returncode and "Invalid checksum" in result.stderr
+
+
+def test_sdk_publisher_requires_container_runtime_before_upload(tmp_path):
+    artifacts = tmp_path / "artifacts"
+    artifacts.mkdir()
+    for target in (
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ):
+        for command in ("mn-sdk", "mn-runtime", "mn-native-sdk-grpc"):
+            binary = artifacts / f"{command}-{target}"
+            source = (
+                '#!/bin/sh\necho "mn-sdk 1.0.0"\n'
+                if command == "mn-sdk"
+                else '#!/bin/sh\nprintf "%s\\n" "${TEST_RUNTIME_HELP:-prepare}"\n'
+            )
+            binary.write_text(source)
+            binary.chmod(0o755)
+            binary.with_suffix(".sha256").write_text(
+                hashlib.sha256(binary.read_bytes()).hexdigest() + "\n"
+            )
+    rustc = tmp_path / "rustc"
+    rustc.write_text("#!/bin/sh\necho 'host: aarch64-apple-darwin'\n")
+    rustc.chmod(0o755)
+    marker = tmp_path / "upload"
+    gcloud = tmp_path / "gcloud"
+    gcloud.write_text('#!/bin/sh\ntouch "$UPLOAD_MARKER"\nexit 1\n')
+    gcloud.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "MN_GCLOUD_BIN": str(gcloud),
+        "UPLOAD_MARKER": str(marker),
+    }
+    publish = [
+        SCRIPTS / "publish/publish-component.sh",
+        "sdk",
+        "--version",
+        "v1.0.0",
+        "--artifacts",
+        artifacts,
+        "--apply",
+    ]
+    rejected = subprocess.run(publish, env=env, capture_output=True, text=True)
+    assert rejected.returncode == 1
+    assert "does not support the Podman runtime" in rejected.stderr
+    assert not marker.exists()
+    compatible = subprocess.run(
+        publish,
+        env={**env, "TEST_RUNTIME_HELP": "--container-sdk"},
+        capture_output=True,
+        text=True,
+    )
+    assert compatible.returncode == 1  # Fake registry refuses the upload.
+    assert marker.exists()
 
 
 def test_release_preparation_reads_package_index_with_bash_32(tmp_path):

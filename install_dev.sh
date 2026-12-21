@@ -3,6 +3,7 @@
 set -euo pipefail
 dev_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 source "$dev_dir/install.sh"
+export PATH="${XDG_BIN_HOME:-$HOME/.local/bin}:$PATH"
 if [ "$MN_INSTALL_MODE_EXPLICIT" = N ]; then MN_INSTALL_MODE=local; fi
 MN_BUILD_MEMBRANE=N
 MN_MEMBRANE_BUILD_PREPARED=N
@@ -29,7 +30,7 @@ Usage: ./install_dev.sh [--mode local|github] [options]
   --help-all         Show the full options for the selected source.
   -v, --verbose      Show build details.
 
-Run scripts/dev/prepare-dev-toolchain.sh to prepare the WASI SDK and Podman ahead of installation.
+Run scripts/prepare_dev.sh to prepare the host build tools ahead of installation.
 EOF
 }
 
@@ -428,12 +429,16 @@ function mn_prepare_membrane_image() {
 
 function mn_require_cargo() {
   local cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+  # Prefer the rustup toolchain prepared for the WASI client builds.
+  if [ -x "$cargo_bin/rustup" ] && [ -x "$cargo_bin/cargo" ] && [ -x "$cargo_bin/rustc" ]; then
+    export PATH="$cargo_bin:$PATH"
+  fi
   if command -v cargo >/dev/null; then return 0; fi
   if [ -f "$cargo_bin/cargo" ] && [ -x "$cargo_bin/cargo" ]; then
     export PATH="$PATH:$cargo_bin"
     return 0
   fi
-  print_error "Cargo is required to build the Rust clients. Install Rust with rustup and rerun, or use a binary release."
+  print_error "Cargo is required to build the Rust clients. Run scripts/prepare_dev.sh and retry, or use a binary release."
   return 1
 }
 
@@ -546,8 +551,12 @@ function mn_stage_client_commands() {
 function mn_build_local_web_ui() (
   local source=$1
   [ "${INSTALL_WEB_UI:-N}" = Y ] && [ -z "${MN_WEB_UI_DIST_DIR:-}" ] && [ -f "$source/package.json" ] || return 0
+  local prepared_node="${XDG_DATA_HOME:-$HOME/.local/share}/mirrorneuron/dev/node24/bin"
+  if [ -x "$prepared_node/node" ] && [ -x "$prepared_node/npm" ]; then
+    export PATH="$prepared_node:$PATH"
+  fi
   if ! command -v npm >/dev/null; then
-    print_warning "npm was not found, so local Web UI changes are not compiled. Install Node.js and rerun."
+    print_warning "npm was not found, so local Web UI changes are not compiled. Run scripts/prepare_dev.sh and retry."
     return 0
   fi
   cd "$source" || return 1

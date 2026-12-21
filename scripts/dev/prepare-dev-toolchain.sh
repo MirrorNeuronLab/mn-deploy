@@ -105,6 +105,7 @@ if [[ -z $mode ]]; then
   # Keep the SDK path as the only stdout so callers can export WASI_SDK_PATH.
   (
     deploy_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+    MN_INSTALL_MODE=local
     # shellcheck source=../../install.sh
     source "$deploy_dir/install.sh"
     if [[ -z "${MN_PODMAN_SUDO_NON_INTERACTIVE:-}" && (-t 0 || -t 2) ]]; then

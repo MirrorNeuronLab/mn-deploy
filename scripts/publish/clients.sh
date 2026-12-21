@@ -103,7 +103,7 @@ elif [ -z "$artifacts" ]; then
   artifacts="$stage/build"
   MN_CLIENT_RELEASE_VERSION="${version#v}" "$scripts/release/client-artifacts.sh" clients "$artifacts" --wasm-only
 fi
-engine=${MN_WASMTIME_BIN:-wasmtime}
+engine=$(release_wasmtime)
 gcloud=${MN_GCLOUD_BIN:-gcloud}
 # Validate the entire release before its first upload.
 for package in "${packages[@]}"; do
@@ -123,6 +123,13 @@ for package in "${packages[@]}"; do
     echo "$file reports '$identity', expected $version" >&2
     exit 1
   }
+  if [ "$package" = mn-client-support ]; then
+    "$engine" run -C cache=n "$stage/$package/$file" --print-launcher >"$stage/launcher"
+    if grep -Eq '(^|[[:space:]])git[[:space:]]+clone([[:space:]]|$)' "$stage/launcher"; then
+      printf 'error: Client-support %s still uses host Git. Build the clients with runtime catalog support before publishing.\n' "$version" >&2
+      exit 1
+    fi
+  fi
 done
 for package in "${packages[@]}"; do
   "$gcloud" artifacts generic upload --project="$project" --location="$location" --repository="$repository" \

@@ -176,7 +176,7 @@ command -v "$GCLOUD_BIN" >/dev/null 2>&1 || die "gcloud was not found: ${GCLOUD_
 format="$($GCLOUD_BIN artifacts repositories describe "$REPOSITORY" \
   --project="$PROJECT" --location="$LOCATION" --format='value(format)' 2>/dev/null || true)"
 [[ "$format" == "NPM" ]] ||
-  die "GAR npm repository ${REPOSITORY} was not found. Run setup_google_artifact_registry.sh first."
+  die "GAR npm repository ${REPOSITORY} was not found. Run ./scripts/setup_google_artifact_registry.sh first."
 token="$($GCLOUD_BIN auth print-access-token)"
 [[ -n "$token" ]] || die "Could not obtain a Google Cloud access token."
 chmod 600 "$npmrc"

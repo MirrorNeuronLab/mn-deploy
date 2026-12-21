@@ -66,11 +66,13 @@ This specification applies only to deployment assets in this repository.
 
 - `install.sh` installs or updates released packages.
 - `install_dev.sh` builds from local checkouts or GitHub sources.
+- `scripts/prepare_dev.sh` prepares the native build tools, Rust, uv/Python, Node.js/npm, and invokes the WASI and Podman preparation helper for a source installation.
 - `scripts/dev/prepare-dev-toolchain.sh` prepares Podman and the source-build WASI toolchain. Its stdout is the SDK directory. `--wasi-only` prepares the toolchain for client builds. `--wasi-path` checks existing tools read-only and prints the SDK directory.
 - `uninstall.sh`: remove installed MirrorNeuron components and selected state.
-- `server.sh`: start, stop, and inspect installed services.
+- `MN_HOME/bin/mn-runtime`: start, stop, and inspect installed services.
 - `scripts/dev/prepare-test-cluster.sh` can override a runtime endpoint for cluster tests.
-- `save_install_support.sh`: snapshot release support under a version.
+- `scripts/save_install_support.sh`: snapshot release support under a version.
+- `scripts/setup_google_artifact_registry.sh`: provision the GAR repositories and local publishing environment.
 - `scripts/publish/publish-component.sh COMPONENT` publishes a selected component to GAR.
 - `scripts/release/client-artifacts.sh` builds client artifacts and validates release tags and archives.
 
@@ -175,6 +177,9 @@ Python distributions require `>=3.12`; contributor selectors and CI use 3.12.
 Binary installs use Python 3.12 and Git from the selected released Core image
 to prepare and execute the Linux SDK service. A binary runtime requires only
 Podman on the host; the client role uses its managed Wasmtime executable.
+The Wasm client delegates GitHub catalog synchronization to the runtime SDK
+service. The client and SDK publishers reject artifacts with a host Git
+launcher or missing Podman SDK support before uploading them.
 Host lifecycle and connectivity remain under the released Rust `mn-runtime`
 command. Source installs select exactly `MN_MANAGED_PYTHON_VERSION` (default `3.12`) and
 retain explicit interpreter and uv-managed provisioning options. They resolve

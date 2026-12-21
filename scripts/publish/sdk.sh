@@ -143,6 +143,10 @@ identity=$("$artifacts/mn-sdk-$host" --version)
   echo "mn-sdk-$host reports '$identity', expected ${version#v}" >&2
   exit 1
 }
+if ! "$stage/upload/mn-runtime-$host" prepare --help | grep -q -- '--container-sdk'; then
+  printf 'error: SDK %s does not support the Podman runtime. Build the SDK with container support before publishing.\n' "$version" >&2
+  exit 1
+fi
 gcloud=${MN_GCLOUD_BIN:-gcloud}
 "$gcloud" artifacts generic upload --project="$project" --location="$location" --repository="$repository" \
   --package=mn-sdk --version="$version" --source-directory="$stage/upload" --skip-existing

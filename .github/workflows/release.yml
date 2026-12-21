@@ -39,12 +39,12 @@ jobs:
           support_dir="install_support/${TAG_NAME}"
           if [[ ! -f "${support_dir}/docker-compose.yml" ]]; then
             echo "Missing versioned Docker Compose support file: ${support_dir}/docker-compose.yml" >&2
-            echo "Run ./save_install_support.sh --version ${TAG_NAME} before tagging." >&2
+            echo "Run ./scripts/save_install_support.sh --version ${TAG_NAME} before tagging." >&2
             exit 1
           fi
           if [[ ! -f "${support_dir}/package-index/python-packages.toml" ]]; then
             echo "Missing versioned Python package index: ${support_dir}/package-index/python-packages.toml" >&2
-            echo "Run ./save_install_support.sh --version ${TAG_NAME} before tagging." >&2
+            echo "Run ./scripts/save_install_support.sh --version ${TAG_NAME} before tagging." >&2
             exit 1
           fi
 
