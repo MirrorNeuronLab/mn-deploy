@@ -143,7 +143,7 @@ publish_group = "skill"
 version = "0.1.0"
 installer_groups = ["skill"]
 binary_default = false
-source_hash = "v2:f106127b273a2e0f909b43c114604f06c4ebb2a0af837b53ea4bb1c97c1abed5"
+source_hash = "v2:b0318bd9f9485ea8915ed1fbfdec5c50fc9f729b7fa483d156e3ebaa083c5a2d"
 
 [[packages]]
 name = "mirrorneuron-live-video-analysis-skill"
