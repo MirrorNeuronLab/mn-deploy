@@ -68,6 +68,8 @@ def test_removes_only_its_own_workers(tmp_path, script, name, gateway, fail):
         return
     assert result.returncode == 0, result.stderr
     removed = [line.split()[-1] for line in lines if line.startswith("rm ")]
-    assert removed == ["web", "a", "b"] + ["mirror-neuron-openshell"] * (gateway == "own")
+    assert removed == ["web", "a", "b"] + ["mirror-neuron-openshell"] * (
+        gateway == "own"
+    )
     assert any(line.startswith("volume rm") and "id-own" in line for line in lines)
     assert not any("id-other" in line for line in lines)

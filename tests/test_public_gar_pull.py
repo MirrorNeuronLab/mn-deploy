@@ -64,8 +64,16 @@ curl() { :; }
 mn_build_runtime_image 'source path'
 """
     result = subprocess.run(
-        ["bash", "-eu", "-c", function("mn_debian_mirror")[0]
-         + "\n" + function("mn_build_runtime_image")[0] + "\n" + script],
+        [
+            "bash",
+            "-eu",
+            "-c",
+            function("mn_debian_mirror")[0]
+            + "\n"
+            + function("mn_build_runtime_image")[0]
+            + "\n"
+            + script,
+        ],
         env={
             **os.environ,
             "TMPDIR": str(tmp_path),
@@ -106,9 +114,16 @@ def test_debian_mirror_falls_back_when_the_cdn_is_unreachable(
 ):
     script = 'curl() { case "$*" in *"//$REACHABLE/"*) ;; *) return 28;; esac; }\n'
     result = subprocess.run(
-        ["bash", "-eu", "-c", function("mn_debian_mirror")[0] + "\n" + script + "mn_debian_mirror"],
+        [
+            "bash",
+            "-eu",
+            "-c",
+            function("mn_debian_mirror")[0] + "\n" + script + "mn_debian_mirror",
+        ],
         env={**os.environ, "MN_DEBIAN_MIRROR": configured, "REACHABLE": reachable},
-        capture_output=True, text=True, timeout=5,
+        capture_output=True,
+        text=True,
+        timeout=5,
     )
     assert (result.returncode, result.stdout) == (0, expected), result.stderr
 
