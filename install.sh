@@ -685,6 +685,23 @@ function mn_prepare_podman_gpus() {
   printf 'Next: follow "GPU jobs" in the mn-deploy README, then rerun the installer.\n' >&3
 }
 
+# A blueprint step that must run on this computer uses a sandbox built on these
+# tools. Everything else runs in containers that bring their own, so this only reports.
+function mn_check_native_sandbox() {
+  [ "$(uname -s)" = Linux ] || return 0
+  local tool missing=""
+  for tool in bwrap socat rg; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+  done
+  if [ -z "$missing" ]; then
+    bwrap --unshare-user --ro-bind / / true >/dev/null 2>&1 && return 0
+    print_warning "This computer doesn't let bubblewrap create user namespaces, so steps that must run on the computer itself won't start. Other jobs aren't affected."
+  else
+    print_warning "Steps that must run on the computer itself need these commands:$missing. Other jobs aren't affected."
+  fi
+  printf 'Next: follow "Steps that run on this computer" in the mn-deploy README.\n' >&3
+}
+
 function mn_prepare_runtime_podman() {
   mn_ensure_podman_for_install || return 1
   local rootless container_uid container_gid
@@ -2022,6 +2039,7 @@ function mn_begin_runtime_install() {
   fi
   mn_print_stage_result "Container engine" "Podman ready"
   mn_prepare_podman_gpus
+  mn_check_native_sandbox
 }
 
 function mn_start_installed_runtime() {

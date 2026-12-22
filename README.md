@@ -313,6 +313,31 @@ needs cleaning` means the VM filesystem needs repair. Reinstalling MirrorNeuron
 cannot repair it. Preserve the VM disk if its images or volumes matter; removing
 the machine also removes data belonging to other Podman workloads.
 
+### Steps that run on this computer
+
+A few blueprints have steps that must run on the computer itself instead of in a
+container. On Linux their sandbox needs three packages. The installers report a missing
+one and finish, since other jobs don't need them. On Ubuntu or Debian:
+
+```bash
+sudo apt install bubblewrap socat ripgrep
+```
+
+Ubuntu 24.04 and later also stop `bwrap` from creating user namespaces. Ubuntu supplies
+an AppArmor profile that allows this for `bwrap` alone:
+
+```bash
+sudo apt install apparmor-profiles
+sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
+This command prints `ready` when the sandbox can start:
+
+```bash
+bwrap --unshare-user --ro-bind / / echo ready
+```
+
 ### GPU jobs
 
 GPU jobs on Linux need the NVIDIA driver and the

@@ -158,6 +158,11 @@ has the `additionalGids` field that Podman 4 rejects, the installer adds
 `nvidia-cdi-refresh.service`. It keeps existing flags and is safe to repeat. A GPU
 that stays unavailable is a warning, never an installation failure.
 
+On Linux every runtime install mode also checks the sandbox for steps that must run
+on the computer itself: the commands `bwrap`, `socat` and `rg`, and whether `bwrap`
+can create a user namespace. A problem is a warning. The installer doesn't install
+these packages or change the computer's namespace policy.
+
 All modes use the single `mn runtime start` contract. There is no worker-only
 runtime, and worker-only installer flags are rejected.
 

@@ -57,7 +57,7 @@ def check(tmp_path):
                 "-c",
                 'source "$1"; set -eu; uname() { echo "$HOST_OS"; }; id() { echo 1000; }\n'
                 'MN_NVIDIA_GPUS_DIR="$GPUS" MN_NVIDIA_CDI_SPEC="$SPEC" MN_NVIDIA_CDI_ENV="$ENV_FILE"\n'
-                "mn_prepare_runtime_podman() { :; }\nmn_begin_runtime_install; echo continued",
+                "mn_prepare_runtime_podman() { :; }; mn_check_native_sandbox() { :; }\nmn_begin_runtime_install; echo continued",
                 "test",
                 str(DEPLOY / script),
             ],
