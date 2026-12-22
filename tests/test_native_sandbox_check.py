@@ -12,7 +12,9 @@ DEPLOY = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def check(tmp_path):
-    def run(tools=("bwrap", "socat", "rg"), host="Linux", works=True, script="install.sh"):
+    def run(
+        tools=("bwrap", "socat", "rg"), host="Linux", works=True, script="install.sh"
+    ):
         bin_dir = tmp_path / "bin"
         shutil.rmtree(bin_dir, ignore_errors=True)
         bin_dir.mkdir()
