@@ -137,6 +137,15 @@ binary_default = false
 source_hash = "v2:e44466c45cca05dede3b5f329d4896419f93a0e0df95f6648aff223ad8413122"
 
 [[packages]]
+name = "mirrorneuron-isaac-sim-skill"
+path = "mn-skills/isaac_sim_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:f106127b273a2e0f909b43c114604f06c4ebb2a0af837b53ea4bb1c97c1abed5"
+
+[[packages]]
 name = "mirrorneuron-live-video-analysis-skill"
 path = "mn-skills/live_video_analysis_skill"
 publish_group = "skill"
