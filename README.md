@@ -97,7 +97,8 @@ Use `./install_dev.sh --reset --clear-models` to clear both. Each command
 requires typing `YES`.
 
 The full preparation invokes `./scripts/dev/prepare-dev-toolchain.sh` to prepare
-the Rust `wasm32-wasip2` target, the WASI C toolchain used to build `mn-api`, and
+the Rust `wasm32-wasip2` target, the `wasm32-unknown-unknown` target that builds
+Membrane's engine component, the WASI C toolchain used to build `mn-api`, and
 Podman. This helper installs Podman if needed and verifies its API before reporting success.
 On Linux (including ARM64 Spark) and macOS, it downloads the host's pinned
 WASI SDK, verifies its SHA-256 checksum, and caches it under

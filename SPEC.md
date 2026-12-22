@@ -67,7 +67,7 @@ This specification applies only to deployment assets in this repository.
 - `install.sh` installs or updates released packages.
 - `install_dev.sh` builds from local checkouts or GitHub sources.
 - `scripts/prepare_dev.sh` prepares the native build tools, Rust, uv/Python, Node.js/npm, and invokes the WASI and Podman preparation helper for a source installation.
-- `scripts/dev/prepare-dev-toolchain.sh` prepares Podman and the source-build WASI toolchain. Its stdout is the SDK directory. `--wasi-only` prepares the toolchain for client builds. `--wasi-path` checks existing tools read-only and prints the SDK directory.
+- `scripts/dev/prepare-dev-toolchain.sh` prepares Podman, the source-build WASI toolchain and the Rust target of Membrane's engine component. Its stdout is the SDK directory. `--wasi-only` prepares the toolchain for client builds. `--wasi-path` checks existing tools read-only and prints the SDK directory.
 - `uninstall.sh`: remove installed MirrorNeuron components and selected state.
 - `MN_HOME/bin/mn-runtime`: start, stop, and inspect installed services.
 - `scripts/dev/prepare-test-cluster.sh` can override a runtime endpoint for cluster tests.

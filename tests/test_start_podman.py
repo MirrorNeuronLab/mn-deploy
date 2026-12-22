@@ -89,6 +89,8 @@ case "$name:$*" in
   'systemctl:'*|'apt-get:update'|'apt-get:install -y --no-install-recommends podman') ;;
   'ps:'*) echo 'Wed Nov 25 12:00:00 2026';;
   'rustc:--print target-libdir --target wasm32-wasip2') echo "$TEST_ROOT/wasm-target";;
+  'rustc:--print target-libdir --target wasm32-unknown-unknown') echo "$TEST_ROOT/component-target";;
+  'rustup:target add wasm32-unknown-unknown') mkdir "$TEST_ROOT/component-target";;
   'sleep:1') ;;
   *) exit 95;;
 esac
@@ -136,6 +138,7 @@ def invoke(
         "sudo",
         "cargo",
         "rustc",
+        "rustup",
         *(["podman"] if installed else []),
     ]:
         path = folder / exe
@@ -361,6 +364,8 @@ def test_developer_setup_prepares_podman_and_keeps_stdout_for_the_sdk(
     result, calls = invoke(tmp_path, script=PREPARE, **options)
     assert (result.returncode == 0) == ready, result.stderr
     assert result.stdout == (str(tmp_path / "wasi sdk") + "\n" if ready else "")
+    # Membrane's engine component is built for a target that Rust doesn't include.
+    assert (tmp_path / "component-target").is_dir()
     if ready:
         assert "Podman is ready" in result.stderr
     else:

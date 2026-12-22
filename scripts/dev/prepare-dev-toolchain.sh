@@ -5,7 +5,7 @@ set -euo pipefail
 usage='Usage: ./scripts/dev/prepare-dev-toolchain.sh [--wasi-only | --wasi-path]'
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
   echo "$usage"
-  echo 'Prepare WASI development tools and start Podman. Print the SDK directory for WASI_SDK_PATH.'
+  echo 'Prepare WebAssembly development tools and start Podman. Print the SDK directory for WASI_SDK_PATH.'
   echo 'Use --wasi-only to prepare the toolchain for a standalone client build.'
   echo 'Use --wasi-path to check and print a toolchain that is already installed.'
   exit 0
@@ -102,6 +102,10 @@ if ! check_sdk "$sdk"; then
 fi
 
 if [[ -z $mode ]]; then
+  # The Membrane engine component is a plain WebAssembly module, without WASI.
+  if [[ ! -d "$(rustc --print target-libdir --target wasm32-unknown-unknown)" ]]; then
+    rustup target add wasm32-unknown-unknown >&2
+  fi
   # Keep the SDK path as the only stdout so callers can export WASI_SDK_PATH.
   (
     deploy_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
