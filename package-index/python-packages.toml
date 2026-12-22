@@ -119,6 +119,15 @@ binary_default = false
 source_hash = "v2:5cc7adc4d1e92597a0c68f03915b6ea1d94725138bdbcfe789f37f2418f4f81a"
 
 [[packages]]
+name = "mirrorneuron-grounded-output-skill"
+path = "mn-skills/grounded_output_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:79bba8fbdfd848f1e1a870552f833a6a93726bd4c7969296460c996418ea28af"
+
+[[packages]]
 name = "mirrorneuron-implementation-plan-skill"
 path = "mn-skills/implementation_plan_skill"
 publish_group = "skill"
