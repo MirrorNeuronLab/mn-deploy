@@ -128,12 +128,17 @@ Current installation uses explicit component pins and current release-index fing
 
 Backward compatibility and automatic migration of obsolete state are unsupported.
 
-Wasmtime is the built-in sandbox. A normal install starts Core and its services
-without pulling an OpenShell gateway, generating its keys, or building Docker
-coworker images. The first coworker that selects OpenShell or Docker prepares
-that sandbox on its chosen execution node. For a Docker coworker, Podman builds
-the blueprint's Dockerfile with its declared build context and runs the resulting
-image. Later coworkers reuse the installed client and ready gateway or image.
+Every blueprint step runs in a sandbox. Anthropic's sandbox-runtime, which the
+Core image includes, confines Native and Wasm steps. NVIDIA OpenShell confines
+Docker steps. A normal install does not pull the OpenShell gateway, generate its
+keys, or build Docker coworker images. The first Docker coworker prepares them on its
+execution node: Podman builds the blueprint's Dockerfile with its declared build
+context, and OpenShell creates a sandbox from that image. Later coworkers reuse the
+client, gateway and image. Core and its services stay on plain Podman.
+
+A skill or blueprint can also have a microservice, such as the web browser. The SDK
+builds and starts it on first use, on plain Podman. `mn runtime stop` stops
+the gateway and microservices with the runtime. `mn runtime start` starts them again.
 
 Desktop node identity fixes are unreleased. They require the matching CLI and
 Core changes: persistent `MN_HOME/node-identity.json`, startup validation, and
@@ -191,7 +196,8 @@ shows progress steps and results. Tool diagnostics are captured in a private
 temporary log, removed on success and retained with its path on failure.
 Use `./uninstall.sh --verbose` to show command output while troubleshooting.
 
-Uninstall now removes the SDK worker Compose project (`mirror-neuron-workers`,
+Uninstall removes this installation's Docker worker sandboxes, OpenShell gateway and
+microservices, and the SDK worker Compose project (`mirror-neuron-workers`,
 or `MN_DOCKER_WORKER_COMPOSE_PROJECT` from the installed Compose environment)
 as well as the main runtime project. Containers from both projects are removed
 before volumes and networks, so workers cannot hold the runtime network open.
@@ -274,10 +280,9 @@ warning. For an already-open terminal, run the printed one-time reload command:
 `source ~/.mn/env` for Bash/Zsh, `. ~/.mn/env` for POSIX shells, or
 `source ~/.mn/env.fish` for Fish. Subsequent terminals load the setup automatically.
 
-Use `--no-openshell` to disable OpenShell workers on this node.
-`--openshell` permits first-use setup, which is the default. To use an existing
-gateway, supply `OPENSHELL_GATEWAY_ENDPOINT`, or a named `OPENSHELL_GATEWAY`
-with its `OPENSHELL_CONFIG_DIR`. A managed gateway publishes on host loopback
+Use `--no-openshell` to disable Docker workers on this node.
+`--openshell` permits first-use setup, which is the default. The SDK pins the gateway
+and its client to OpenShell 0.1.12. The gateway publishes on host loopback
 by default. Core reaches it by its Compose service name.
 
 ## Podman runtime
@@ -597,9 +602,8 @@ see [Google's npm package contract](https://docs.cloud.google.com/artifact-regis
   OpenShell depending on selected options. `--context-engine` prepares the
   versioned Membrane GAR image before use. A blueprint that requires context
   memory only starts that prepared image; it never builds Membrane source.
-- On first use, the OpenShell plugin generates credentials in a temporary
-  gateway container, copies them to the selected node and removes the container.
-  The signing key has mode 0600. The native CLI uses the published host port
+- On first use, the SDK generates the OpenShell gateway's credentials in a temporary
+  container on the selected node and removes the container. The native CLI uses the published host port
   and Core connects over the internal runtime network.
 - The optional host process `mn-web-ui-server` serves the Web UI on port
   `55173` by default. Binary installs use the version of `mirrorneuron-web-ui`
@@ -851,9 +855,13 @@ invocation using the Podman build cache. Subsequent runtime/blueprint startup
 does not build images. Missing source and `--build-membrane --no-context-engine`
 fail before installation; a failed build stops installation. No image is published.
 
-If the default Debian package mirror is unreachable, set `MN_DEBIAN_MIRROR`
-to the URL of a mirror that serves both `/debian` and `/debian-security`.
-The developer installer passes it to the Core and locally built Membrane images.
+Some VPN exits cannot reach the CDN behind `deb.debian.org` and
+`security.debian.org`. If it does not answer, image builds use
+`http://debian.csail.mit.edu`, which serves both archives; APT still verifies
+their signatures. Set `MN_DEBIAN_MIRROR` to choose another mirror that serves both
+`/debian` and `/debian-security`. The developer installer passes the mirror to the
+Core and locally built Membrane images, and the SDK uses the same rule for
+blueprint worker images.
 
 Source installs keep Cargo output under `$MN_HOME/cache` (clients, SDK and Linux
 worker CLI) and use the Podman layer cache for images, so a reinstall compiles

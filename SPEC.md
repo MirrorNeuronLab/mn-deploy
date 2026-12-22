@@ -57,7 +57,7 @@ state in place. Both forms require exact `YES` confirmation.
 
 `mn-deploy` is the installation, service-management, release-support, and
 uninstallation layer for a local MirrorNeuron distribution. It assembles
-versioned Core, SDK, CLI, API, Web UI, Redis, OpenShell, and optional context
+versioned Core, SDK, CLI, API, Web UI, Redis, and optional context
 engine components without implementing those components.
 
 This specification applies only to deployment assets in this repository.
@@ -161,18 +161,18 @@ operator sets `MN_SYNCTHING_GUI_PORT` or `MN_SYNCTHING_SYNC_PORT`.
 The installer reports TCP port conflicts and retains the startup log
 when a non-interactive startup fails.
 
-Every runtime install mode enables Wasmtime as the built-in sandbox. The
-installer records the node's OpenShell policy and connection settings in
-`docker-compose.env`. On the first OpenShell coworker the selected node installs
-its CLI, prepares the gateway keys and starts the profiled Compose service.
-The public NVIDIA gateway uses anonymous registry access during bootstrap.
-Private gateway images use the operator's registry credentials. An explicit
-gateway endpoint or name selects an existing service. For a Docker coworker, Podman builds the blueprint's Dockerfile in its declared
-context on the selected node and starts its service there.
+Every runtime install mode enables Wasmtime as the built-in sandbox. Native
+and Wasm steps run under sandbox-runtime, which the Core image and the SDK
+include. OpenShell isolates every Docker worker. The installer records only
+whether a node allows Docker workers, as `MN_OPENSHELL_MODE` in
+`docker-compose.env`. The SDK installs the pinned OpenShell client and starts
+its gateway when it prepares the first Docker worker. Podman builds a Docker
+worker's Dockerfile in its declared context on the selected node, and the
+sandbox runs there.
 The base runtime uses the Podman engine for Core and its infrastructure.
 
 Python 3.12 is the standard runtime minor version across native services,
-HostLocal workers, Python containers, SDK components, agents, and skills.
+Native workers, Python containers, SDK components, agents, and skills.
 Python distributions require `>=3.12`; contributor selectors and CI use 3.12.
 Binary installs use Python 3.12 and Git from the selected released Core image
 to prepare and execute the Linux SDK service. A binary runtime requires only

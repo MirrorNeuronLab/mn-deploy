@@ -156,7 +156,7 @@ provisioning delay.
    stage and retains Git, Make, g++, development headers, protoc and the compiled
    Mix project. It also contains Python, `litellm[proxy]`, FastAPI and dependencies.
    A separate production runtime stage and separately provisioned model gateway
-   are the largest apparent opportunities. Audit legitimate HostLocal needs
+   are the largest apparent opportunities. Audit legitimate Native runner needs
    before removing tools. Delaying LiteLLM startup alone does not remove bytes
    already baked into Core.
 3. **Make Membrane truly optional at base startup.** Both the current Compose

@@ -251,6 +251,40 @@ function runtime_compose_down() {
   "$VENV_DIR/bin/python" -m mn_sdk.containers.podman_compose "${args[@]}" down --remove-orphans --volumes --rmi local
 }
 
+# Remove an installation's microservices, Docker workers and OpenShell gateway.
+# OpenShell labels each worker with a path in the gateway's state.
+function remove_sandbox_containers() {
+  local home listed container sandbox source owner sandboxes=()
+  home="$(cd "$1" 2>/dev/null && pwd -P)" || return 0
+  listed="$(podman ps -aq --filter "label=mirror-neuron.home=$home" --filter label=mirror-neuron.resource-kind=microservice)" || return 1
+  while IFS= read -r container; do
+    [ -z "$container" ] || podman rm -f "$container" >/dev/null || return 1
+  done <<<"$listed"
+  listed="$(podman ps -aq --filter label=openshell.managed=true --format \
+    '{{.ID}} {{index .Labels "openshell.ai/sandbox-id"}} {{index .Labels "openshell.ai/runtime-binary-source"}}')" || return 1
+  while IFS=' ' read -r container sandbox source; do
+    owner="$(cd "${source%%/openshell-state/*}" 2>/dev/null && pwd -P)" || continue
+    [ "$owner" = "$home" ] || continue
+    podman rm -f "$container" >/dev/null || return 1
+    sandboxes+=("$sandbox")
+  done <<<"$listed"
+  if [ "${#sandboxes[@]}" -gt 0 ]; then
+    for sandbox in "${sandboxes[@]}"; do
+      podman volume rm -f "openshell-channel-$sandbox" "openshell-control-$sandbox" >/dev/null 2>&1 || true
+      podman secret rm "openshell-token-$sandbox" "openshell-tls-ca-$sandbox" "openshell-resolver-$sandbox" >/dev/null 2>&1 || true
+    done
+  fi
+  listed="$(podman container inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' mirror-neuron-openshell 2>/dev/null)" || return 0
+  while IFS= read -r source; do
+    case "$source" in */openshell-state/*) ;; *) continue ;; esac
+    owner="$(cd "${source%%/openshell-state/*}" 2>/dev/null && pwd -P)" || continue
+    if [ "$owner" = "$home" ]; then
+      podman rm -f mirror-neuron-openshell >/dev/null || return 1
+      break
+    fi
+  done <<<"$listed"
+}
+
 function remove_compose_project_resources() {
   local resource_id
   local resource_name
@@ -541,6 +575,12 @@ function remove_docker_runtime_project() {
     [ -z "$resource" ] || podman volume rm "$resource" || return 1
   done <<<"$model_resources"
 
+  print_step "Removing Docker workers, their OpenShell gateway and microservices"
+  if ! remove_sandbox_containers "$INSTALL_DIR"; then
+    print_error "The Docker workers, their OpenShell gateway or microservices could not be removed."
+    return 1
+  fi
+
   print_step "Removing complete Compose project"
   if [ -f "$RUNTIME_COMPOSE_FILE" ]; then
     if ! runtime_compose_down >/dev/null 2>&1; then
@@ -613,10 +653,6 @@ if command -v podman &>/dev/null; then
     print_success "Core image not found, skipping."
   fi
 
-  if command -v openshell >/dev/null 2>&1; then
-    openshell gateway destroy --name openshell >/dev/null 2>&1 || true
-  fi
-
   if podman ps -a --format '{{.Names}}' | grep -q '^openshell-cluster-openshell$'; then
     podman rm -f openshell-cluster-openshell >/dev/null 2>&1 || true
     print_success "Removed OpenShell gateway container."
@@ -626,6 +662,8 @@ if command -v podman &>/dev/null; then
 
   removed_image="N"
   for image in \
+    $(podman image ls --format '{{.ID}}' --filter reference='localhost/mirror-neuron/worker' 2>/dev/null) \
+    $(podman image ls --format '{{.ID}}' --filter reference='quay.io/ai-openshell/*' 2>/dev/null) \
     "ghcr.io/nvidia/openshell/gateway:latest" \
     "ghcr.io/nvidia/openshell/gateway:0.0.47" \
     "ghcr.io/nvidia/openshell/cluster:0.0.16" \

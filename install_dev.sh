@@ -295,13 +295,27 @@ function mn_report_podman_failure() {
   fi
 }
 
+# Debian's default hosts share one CDN, which some VPN exits cannot reach. MIT
+# serves both the main and the security archive. Use plain HTTP, because slim
+# images have no CA certificates; APT verifies the archive signatures.
+function mn_debian_mirror() {
+  local mirror="${MN_DEBIAN_MIRROR:-}" fallback="http://debian.csail.mit.edu"
+  if [ -z "$mirror" ] &&
+    ! curl -fsS -o /dev/null -m 6 http://deb.debian.org/debian/dists/stable/InRelease 2>/dev/null &&
+    curl -fsS -o /dev/null -m 6 "$fallback/debian/dists/stable/InRelease" 2>/dev/null; then
+    mirror="$fallback"
+  fi
+  printf '%s' "$mirror"
+}
+
 # Hold temporary swap only while compiling on a small, locally managed Mac VM.
 # The SSH session owns the file so a disconnected installer also releases it.
 function mn_build_runtime_image() (
-  local machine="" memory reply guest
+  local machine="" memory reply guest mirror
   if [ "${MN_REBUILD:-N}" = Y ]; then set -- --no-cache "$@"; fi
-  if [ -n "${MN_DEBIAN_MIRROR:-}" ]; then
-    set -- --build-arg "DEBIAN_MIRROR=$MN_DEBIAN_MIRROR" "$@"
+  mirror="$(mn_debian_mirror)"
+  if [ -n "$mirror" ]; then
+    set -- --build-arg "DEBIAN_MIRROR=$mirror" "$@"
   fi
   if [ "$(uname -s)" = Darwin ] && [ -z "${CONTAINER_HOST:-}" ]; then
     machine="$(podman system connection list --format '{{.Default}} {{.IsMachine}} {{.Name}} {{.URI}}' 2>/dev/null |
@@ -910,7 +924,6 @@ EOF
   MN_SYNCTHING_IMAGE="${MN_SYNCTHING_IMAGE:-$MN_DEFAULT_SYNCTHING_IMAGE}"
   MN_SYNCTHING_RESCAN_INTERVAL_SECONDS="${MN_SYNCTHING_RESCAN_INTERVAL_SECONDS:-3600}"
   MN_BLUEPRINT_PYTHON_ENVS_DIR="${MN_BLUEPRINT_PYTHON_ENVS_DIR:-}"
-  MN_HOST_OPENSHELL_STATE_DIR="${MN_HOST_OPENSHELL_STATE_DIR:-${INSTALL_DIR}/openshell-state}"
 
   INSTALL_WEB_UI="Y"
   INSTALL_REDIS="Y"
@@ -945,7 +958,7 @@ Options:
   --context-engine / --no-context-engine
                                 Enable or skip Membrane context engine setup.
   --build-membrane              Applies only to --mode local. GitHub installs use the released image.
-  --openshell / --no-openshell  Allow or disable on-demand OpenShell workers.
+  --openshell / --no-openshell  Allow or disable Docker workers, which OpenShell isolates.
   --syncthing / --no-syncthing  Enable or skip Syncthing shared-storage replication.
   --start / --no-start          Start or skip starting MirrorNeuron after install.
   --python-components LIST      Install only these client components: cli,api.
@@ -957,7 +970,7 @@ Options:
   MN_MOTIFS_REPO=OWNER/REPO     Motif catalog repo. Default: MirrorNeuronLab/mn-motifs.
   MN_MOTIFS_GIT_URL=URL         Full motif catalog Git URL override.
   MN_MOTIFS_REF=REF             Motif catalog ref. Default: --version or repo default branch.
-  MN_DEBIAN_MIRROR=URL          Override the Debian mirror for Core source image builds.
+  MN_DEBIAN_MIRROR=URL          Debian mirror for Core source image builds (default: automatic).
   --python PATH                 Same as MN_PYTHON. Must match Python ${MN_MANAGED_PYTHON_VERSION}.x.
   --no-managed-python           Do not use uv to install a private Python runtime.
   MN_HOME=/path                 Override the runtime state directory. Defaults to ${HOME}/.mn.
@@ -1474,7 +1487,6 @@ MN_SYNCTHING_ENABLED=${MN_SYNCTHING_ENABLED}
 MN_SYNCTHING_IMAGE=${MN_SYNCTHING_IMAGE}
 MN_SYNCTHING_RESCAN_INTERVAL_SECONDS=${MN_SYNCTHING_RESCAN_INTERVAL_SECONDS}
 MN_BLUEPRINT_PYTHON_ENVS_DIR=${MN_BLUEPRINT_PYTHON_ENVS_DIR}
-MN_HOST_OPENSHELL_STATE_DIR=${MN_HOST_OPENSHELL_STATE_DIR}
 MN_MEMBRANE_SOURCE_MODE=$(mn_selected_membrane_source_mode)
 ENGINE_IMAGE=${membrane_engine_image}
 MN_MEMBRANE_ENGINE_IMAGE=${membrane_engine_image}
@@ -1712,7 +1724,6 @@ run_install_local() {
   MN_SYNCTHING_IMAGE="${MN_SYNCTHING_IMAGE:-$MN_DEFAULT_SYNCTHING_IMAGE}"
   MN_SYNCTHING_RESCAN_INTERVAL_SECONDS="${MN_SYNCTHING_RESCAN_INTERVAL_SECONDS:-3600}"
   MN_BLUEPRINT_PYTHON_ENVS_DIR="${MN_BLUEPRINT_PYTHON_ENVS_DIR:-}"
-  MN_HOST_OPENSHELL_STATE_DIR="${MN_HOST_OPENSHELL_STATE_DIR:-${INSTALL_DIR}/openshell-state}"
   MN_PYTHON_BIN=""
   MN_MANAGED_PYTHON="${MN_MANAGED_PYTHON:-1}"
   MN_MANAGED_PYTHON_VERSION="${MN_MANAGED_PYTHON_VERSION:-$MN_DEFAULT_MANAGED_PYTHON_VERSION}"
@@ -1983,8 +1994,8 @@ Options:
   --no-context-engine   Skip Membrane context engine setup.
   --build-membrane      Build local Membrane source instead of pulling GAR.
                         Override source location with MN_MEMBRANE_DIR.
-  --openshell           Allow on-demand OpenShell workers (default).
-  --no-openshell        Disable OpenShell workers on this node.
+  --openshell           Allow Docker workers, which OpenShell isolates (default).
+  --no-openshell        Disable Docker workers on this node.
   --syncthing / --no-syncthing
                         Enable or skip Syncthing shared-storage replication.
   --no-skills           Skip optional packages under mn-skills. Skills required
@@ -1996,7 +2007,7 @@ Options:
   MN_PYTHON=/path       Use a specific Python ${MN_MANAGED_PYTHON_VERSION}.x interpreter.
   MN_HOME=/path         Override the runtime state directory. Defaults to ${HOME}/.mn.
   MN_MOTIFS_ROOT=/path  Override the local mn-motifs catalog. Defaults to ${WORKSPACE_DIR}/mn-motifs.
-  MN_DEBIAN_MIRROR=URL  Override the Debian mirror for Core and local Membrane image builds.
+  MN_DEBIAN_MIRROR=URL  Debian mirror for Core and local Membrane image builds (default: automatic).
   MN_MANAGED_PYTHON=0   Disable uv-managed private Python fallback.
   MN_BUILD_REGISTRY_AUTH=Y
                         Use your registry credentials for source image builds
@@ -2510,7 +2521,6 @@ MN_SYNCTHING_ENABLED=${MN_SYNCTHING_ENABLED}
 MN_SYNCTHING_IMAGE=${MN_SYNCTHING_IMAGE}
 MN_SYNCTHING_RESCAN_INTERVAL_SECONDS=${MN_SYNCTHING_RESCAN_INTERVAL_SECONDS}
 MN_BLUEPRINT_PYTHON_ENVS_DIR=${MN_BLUEPRINT_PYTHON_ENVS_DIR}
-MN_HOST_OPENSHELL_STATE_DIR=${MN_HOST_OPENSHELL_STATE_DIR}
 MN_MEMBRANE_SOURCE_MODE=$(mn_selected_membrane_source_mode)
 ENGINE_IMAGE=${membrane_engine_image}
 MN_MEMBRANE_ENGINE_IMAGE=${membrane_engine_image}

@@ -70,9 +70,6 @@ MN_DEFAULT_REDIS_IMAGE="${MN_DEFAULT_REDIS_IMAGE:-docker.io/library/redis:8}"
 # These upstream images intentionally retain their existing mutable `latest`
 # policy. Replace `latest` with a release tag or digest here to pin them.
 MN_DEFAULT_SYNCTHING_IMAGE="${MN_DEFAULT_SYNCTHING_IMAGE:-docker.io/syncthing/syncthing:latest}"
-# Keep the OpenShell gateway and supervisor on matching releases so the
-# gateway can extract /openshell-sandbox at startup.
-MN_DEFAULT_OPENSHELL_GATEWAY_IMAGE="${MN_DEFAULT_OPENSHELL_GATEWAY_IMAGE:-ghcr.io/nvidia/openshell/gateway:0.0.47}"
 # The WAC release and the platform digests in mn_install_wac are one pin.
 MN_WAC_VERSION="v0.12.0"
 
@@ -642,7 +639,6 @@ function mn_prepare_runtime_podman() {
       OPENSHELL_GATEWAY_DOCKER_GROUP="$(stat -c '%g' "$PODMAN_HOST_SOCKET" 2>/dev/null || stat -f '%g' "$PODMAN_HOST_SOCKET" 2>/dev/null || true)"
     fi
   fi
-  OPENSHELL_GATEWAY_USER="${OPENSHELL_GATEWAY_USER:-$container_uid:$container_gid}"
   OPENSHELL_GATEWAY_DOCKER_GROUP="${OPENSHELL_GATEWAY_DOCKER_GROUP:-0}"
   MN_SYNCTHING_UID="${MN_SYNCTHING_UID:-$container_uid}"
   MN_SYNCTHING_GID="${MN_SYNCTHING_GID:-$container_gid}"
@@ -1529,7 +1525,7 @@ function mn_install_sdk_environment() (
     cp -R "$motifs_root/$part" "$motifs.tmp/" || exit 1
   done
   # Opening the catalog verifies every pinned template digest.
-  "$VENV_DIR/bin/mn-sdk" agent "$motifs.tmp" mn-motifs.worker_python_host@1 >/dev/null || exit 1
+  "$VENV_DIR/bin/mn-sdk" agent "$motifs.tmp" mn-motifs.worker_python_native@1 >/dev/null || exit 1
   rm -rf "$motifs" && mv "$motifs.tmp" "$motifs" || exit 1
   if [ -n "$skills_root" ]; then
     "$VENV_DIR/bin/python" -m pip install --no-deps "$local_connections" || exit 1
@@ -1633,7 +1629,7 @@ function mn_prepare_released_sdk() (
   wheel="$(mn_fetch_sdk_wheel "$version" "$stage")" || exit 1
   mn_fetch_motifs "v${motifs_version#v}" "$version" "$stage/mn-motifs.tar.gz" || exit 1
   tar -xzf "$stage/mn-motifs.tar.gz" -C "$stage/mn-motifs" || exit 1
-  "$stage/bin/mn-sdk" agent "$stage/mn-motifs" mn-motifs.worker_python_host@1 >/dev/null || exit 1
+  "$stage/bin/mn-sdk" agent "$stage/mn-motifs" mn-motifs.worker_python_native@1 >/dev/null || exit 1
   [ "$context" != Y ] || extras+=,context
   "$MN_PYTHON_BIN" -m pip wheel --only-binary=:all: --wheel-dir "$stage/wheels" \
     --index-url "$(mn_python_index_url)" \
@@ -2226,6 +2222,40 @@ function mn_confirm_destructive_operation() {
   [ "$confirmation" = YES ]
 }
 
+# Remove an installation's microservices, Docker workers and OpenShell gateway.
+# OpenShell labels each worker with a path in the gateway's state.
+function mn_remove_sandbox_containers() {
+  local home listed container sandbox source owner sandboxes=()
+  home="$(cd "$1" 2>/dev/null && pwd -P)" || return 0
+  listed="$(podman ps -aq --filter "label=mirror-neuron.home=$home" --filter label=mirror-neuron.resource-kind=microservice)" || return 1
+  while IFS= read -r container; do
+    [ -z "$container" ] || podman rm -f "$container" >/dev/null || return 1
+  done <<<"$listed"
+  listed="$(podman ps -aq --filter label=openshell.managed=true --format \
+    '{{.ID}} {{index .Labels "openshell.ai/sandbox-id"}} {{index .Labels "openshell.ai/runtime-binary-source"}}')" || return 1
+  while IFS=' ' read -r container sandbox source; do
+    owner="$(cd "${source%%/openshell-state/*}" 2>/dev/null && pwd -P)" || continue
+    [ "$owner" = "$home" ] || continue
+    podman rm -f "$container" >/dev/null || return 1
+    sandboxes+=("$sandbox")
+  done <<<"$listed"
+  if [ "${#sandboxes[@]}" -gt 0 ]; then
+    for sandbox in "${sandboxes[@]}"; do
+      podman volume rm -f "openshell-channel-$sandbox" "openshell-control-$sandbox" >/dev/null 2>&1 || true
+      podman secret rm "openshell-token-$sandbox" "openshell-tls-ca-$sandbox" "openshell-resolver-$sandbox" >/dev/null 2>&1 || true
+    done
+  fi
+  listed="$(podman container inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' mirror-neuron-openshell 2>/dev/null)" || return 0
+  while IFS= read -r source; do
+    case "$source" in */openshell-state/*) ;; *) continue ;; esac
+    owner="$(cd "${source%%/openshell-state/*}" 2>/dev/null && pwd -P)" || continue
+    if [ "$owner" = "$home" ]; then
+      podman rm -f mirror-neuron-openshell >/dev/null || return 1
+      break
+    fi
+  done <<<"$listed"
+}
+
 function mn_reset_podman_state_or_exit() {
   local compose_file="${MN_RESET_HOME}/docker-compose.yml"
   local compose_env_file="${MN_RESET_HOME}/docker-compose.env"
@@ -2271,6 +2301,11 @@ fi'
     else
       mn_reset_warning "Redis FLUSHALL failed; removing its persistent Podman volume instead."
     fi
+  fi
+
+  # The gateway is on the runtime network, so it must go before the network.
+  if ! mn_remove_sandbox_containers "$MN_RESET_HOME"; then
+    cleanup_failed="Y"
   fi
 
   if [ -f "$compose_file" ]; then
@@ -2967,29 +3002,12 @@ function mn_ensure_python_package_index_file() {
   fi
 }
 
-# Persist node policy and endpoints. The owner starts a gateway on first use.
+# The SDK starts the gateway of this node's Docker workers on first use.
 function mn_openshell_plugin_env() {
-  local endpoint="${OPENSHELL_GATEWAY_ENDPOINT:-}"
-  local config_dir="${OPENSHELL_CONTAINER_CONFIG_DIR:-${OPENSHELL_CONFIG_DIR:-}}"
-  if [ -z "$config_dir" ] && [ -n "${OPENSHELL_GATEWAY:-}" ]; then
-    config_dir="$HOME/.config/openshell"
-  fi
-  if [ -z "$endpoint" ] && [ -z "${OPENSHELL_GATEWAY:-}" ]; then
-    endpoint="http://openshell:${OPENSHELL_GATEWAY_PORT:-58080}"
-  fi
   cat <<EOF
-MN_HOST_OPENSHELL_CONFIG_DIR=${config_dir:-${INSTALL_DIR}/.config/openshell-mirror-neuron}
 OPENSHELL_GATEWAY_PORT=${OPENSHELL_GATEWAY_PORT:-58080}
 MN_OPENSHELL_MODE=${MN_OPENSHELL_MODE}
-OPENSHELL_GATEWAY=${OPENSHELL_GATEWAY:-}
-OPENSHELL_GATEWAY_ENDPOINT=${OPENSHELL_GATEWAY_ENDPOINT:-}
-MN_CORE_OPENSHELL_GATEWAY_ENDPOINT=${endpoint}
-OPENSHELL_GATEWAY_BIND_HOST=${OPENSHELL_GATEWAY_BIND_HOST:-127.0.0.1}
-OPENSHELL_SANDBOX_IMAGE=${OPENSHELL_SANDBOX_IMAGE:-${MN_DEFAULT_OPENSHELL_SANDBOX_IMAGE:-}}
-OPENSHELL_SUPERVISOR_IMAGE=${OPENSHELL_SUPERVISOR_IMAGE:-${MN_DEFAULT_OPENSHELL_SUPERVISOR_IMAGE:-}}
-OPENSHELL_GATEWAY_USER=${OPENSHELL_GATEWAY_USER}
 OPENSHELL_GATEWAY_DOCKER_GROUP=${OPENSHELL_GATEWAY_DOCKER_GROUP}
-OPENSHELL_GATEWAY_IMAGE=${OPENSHELL_GATEWAY_IMAGE:-$MN_DEFAULT_OPENSHELL_GATEWAY_IMAGE}
 EOF
 }
 
@@ -3406,7 +3424,6 @@ run_install_binary() {
   MN_SYNCTHING_IMAGE="${MN_SYNCTHING_IMAGE:-$MN_DEFAULT_SYNCTHING_IMAGE}"
   MN_SYNCTHING_RESCAN_INTERVAL_SECONDS="${MN_SYNCTHING_RESCAN_INTERVAL_SECONDS:-3600}"
   MN_BLUEPRINT_PYTHON_ENVS_DIR="${MN_BLUEPRINT_PYTHON_ENVS_DIR:-}"
-  MN_HOST_OPENSHELL_STATE_DIR="${MN_HOST_OPENSHELL_STATE_DIR:-${INSTALL_DIR}/openshell-state}"
   INSTALL_METADATA_FILE="${INSTALL_DIR}/install_metadata.json"
   INSTALL_WEB_UI="Y"
   INSTALL_REDIS="Y"
@@ -3435,7 +3452,7 @@ Options:
   --redis / --no-redis          Enable or skip Redis Podman setup.
   --context-engine / --no-context-engine
                                 Enable or skip Membrane context engine setup.
-  --openshell / --no-openshell  Allow or disable on-demand OpenShell workers.
+  --openshell / --no-openshell  Allow or disable Docker workers, which OpenShell isolates.
   --syncthing / --no-syncthing  Enable or skip Syncthing shared-storage replication.
   --start / --no-start          Start or skip starting MirrorNeuron after install.
 
@@ -4026,7 +4043,6 @@ MN_SYNCTHING_ENABLED=${MN_SYNCTHING_ENABLED}
 MN_SYNCTHING_IMAGE=${MN_SYNCTHING_IMAGE}
 MN_SYNCTHING_RESCAN_INTERVAL_SECONDS=${MN_SYNCTHING_RESCAN_INTERVAL_SECONDS}
 MN_BLUEPRINT_PYTHON_ENVS_DIR=${MN_BLUEPRINT_PYTHON_ENVS_DIR}
-MN_HOST_OPENSHELL_STATE_DIR=${MN_HOST_OPENSHELL_STATE_DIR}
 MN_MEMBRANE_SOURCE_MODE=image
 ENGINE_IMAGE=${membrane_engine_image}
 MN_MEMBRANE_ENGINE_IMAGE=${membrane_engine_image}

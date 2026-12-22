@@ -60,10 +60,12 @@ mn_build_with_registry_auth() {
   printf 'build <%s>\n' "$@"
   return "$TEST_BUILD"
 }
+curl() { :; }
 mn_build_runtime_image 'source path'
 """
     result = subprocess.run(
-        ["bash", "-eu", "-c", function("mn_build_runtime_image")[0] + "\n" + script],
+        ["bash", "-eu", "-c", function("mn_debian_mirror")[0]
+         + "\n" + function("mn_build_runtime_image")[0] + "\n" + script],
         env={
             **os.environ,
             "TMPDIR": str(tmp_path),
@@ -88,6 +90,27 @@ mn_build_runtime_image 'source path'
     assert ("setup" in result.stderr) == uses_swap
     assert ("released" in result.stderr) == (uses_swap and setup_status == 0)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "configured,reachable,expected",
+    [
+        ("", "deb.debian.org", ""),
+        ("", "debian.csail.mit.edu", "http://debian.csail.mit.edu"),
+        ("", "neither", ""),
+        ("http://mirror.example", "neither", "http://mirror.example"),
+    ],
+)
+def test_debian_mirror_falls_back_when_the_cdn_is_unreachable(
+    configured, reachable, expected
+):
+    script = 'curl() { case "$*" in *"//$REACHABLE/"*) ;; *) return 28;; esac; }\n'
+    result = subprocess.run(
+        ["bash", "-eu", "-c", function("mn_debian_mirror")[0] + "\n" + script + "mn_debian_mirror"],
+        env={**os.environ, "MN_DEBIAN_MIRROR": configured, "REACHABLE": reachable},
+        capture_output=True, text=True, timeout=5,
+    )
+    assert (result.returncode, result.stdout) == (0, expected), result.stderr
 
 
 def run_pull(tmp_path, *, target="core", host="", connection="", status=0, image=None):
