@@ -13,6 +13,7 @@ version; nothing else is rebuilt or re-uploaded:
 ```bash
 ./scripts/release.sh changed # Plan (the default): show each changed component and its next version.
 ./scripts/release.sh changed --apply  # Build, publish, verify, then commit and push the new pins.
+./scripts/release.sh changed --apply --only clients --publish-clients-to-ios
 ./scripts/release.sh changed --only clients web-ui motifs skills-wasm --apply --no-web-ui-server
 ```
 
@@ -37,6 +38,7 @@ Run the orchestrator from `mn-deploy`:
 ./scripts/release.sh all --plan   # Preview (the default) using local tags; no writes or publishing.
 ./scripts/release.sh all --apply  # Refresh tags and release changed committed sources.
 ./scripts/release.sh all --apply --publish-scripts  # Also publish the public installers.
+./scripts/release.sh all --apply --publish-clients-to-ios
 ```
 
 The command:
@@ -54,6 +56,15 @@ The command:
 6. updates named blueprint dependency pins and records the release; and
 7. with `--publish-scripts`, copies the tagged installer and uninstaller to
    `mn-website/public` and commits and pushes the website's `main` branch.
+
+With `--publish-clients-to-ios`, either release command copies the published
+`mn.wasm`, `mn-api.wasm` and `mn-client-support.wasm` into
+`/Users/homer/Projects/otterdesk-ios-app/OtterDesk/Resources/Client` (the iOS
+checkout beside the MirrorNeuron workspace). Set `MN_IOS_APP_DIR` to use a
+different iOS checkout. All three GAR checksums and WebAssembly component
+headers are verified before replacing any resource. This is a local copy; the
+iOS checkout is neither committed nor pushed. The changed release also supports
+refreshing the pinned client versions when there are no changed components.
 
 The website checkout (override with `MN_WEBSITE_DIR`) must be on `main`, with
 an `origin` remote and clean installer files when starting the release.
@@ -219,6 +230,8 @@ Archive extraction requires a current Python 3.12+ with `tarfile.data_filter`.
 After a failure, use the printed explicit version and `--resume-from` phase.
 If only website publication fails, resume with `--resume-from publish-scripts`
 using the same explicit version, `--apply`, and `--publish-scripts`.
+If only the iOS copy fails, resume with `--resume-from publish-clients-to-ios`
+using the same version, `--apply`, and `--publish-clients-to-ios`.
 Do not use automatic version selection to retry a partially published release.
 Resumes allow unpublished prepared commits and committed deployment tooling fixes
 but reject changed installer, Compose, package-index, or release-snapshot inputs.

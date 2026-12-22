@@ -6,7 +6,7 @@ usage='Usage: ./scripts/prepare_dev.sh'
 case ${1:-} in
 -h | --help)
   echo "$usage"
-  echo 'Prepare native build tools, Rust, Python, Node.js and npm, the WASI SDK and Podman.'
+  echo 'Prepare native build tools, Rust, Python, Node.js and npm, Elixir/Hex/Rebar (macOS), the WASI SDK and Podman.'
   exit 0
   ;;
 esac
@@ -63,14 +63,20 @@ prepare_native_tools() {
         fi
       done
     fi
-    if ! command -v cmake >/dev/null || ! command -v pkg-config >/dev/null; then
+    if ! command -v cmake >/dev/null || ! command -v pkg-config >/dev/null || ! command -v elixir >/dev/null; then
       command -v brew >/dev/null ||
-        fail 'Install Homebrew (https://brew.sh/) to provision cmake and pkg-config, then rerun.'
+        fail 'Install Homebrew (https://brew.sh/) to provision cmake, pkg-config and Elixir, then rerun.'
       local -a packages=()
       command -v cmake >/dev/null || packages+=(cmake)
       command -v pkg-config >/dev/null || packages+=(pkgconf)
+      command -v elixir >/dev/null || packages+=(elixir)
       HOMEBREW_NO_ASK=1 HOMEBREW_ASK='' brew install --formula "${packages[@]}"
     fi
+    command -v elixir >/dev/null && command -v mix >/dev/null ||
+      fail 'Elixir or Mix is unavailable. Check the Homebrew output and rerun.'
+    echo '==> Preparing Hex and Rebar'
+    mix local.hex --force --if-missing
+    mix local.rebar --force --if-missing
     ;;
   Linux)
     if native_tools_ready; then return; fi

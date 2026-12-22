@@ -320,6 +320,13 @@ website installer files before publication, then publishes installers from the
 pushed `mn-deploy` release tag as its last phase. A failed website push can
 resume from `publish-scripts` with the original version and publication flag;
 the saved website snapshot prevents overwriting concurrent installer changes.
+With `--apply --publish-clients-to-ios`, both release commands download the
+released client-component triplet from GAR, validate every checksum and component
+header before writing, and replace only the matching Wasm files in the local
+iOS checkout's `OtterDesk/Resources/Client` folder. The default checkout is
+the sibling `otterdesk-ios-app` project; `MN_IOS_APP_DIR` overrides it.
+Aggregate iOS copy failures resume from `publish-clients-to-ios`; changed
+release finalization retains its pending receipt until the copy succeeds.
 
 Aggregate preparation commits metadata locally, including matching SDK Python,
 Cargo workspace and lockfile versions. A disposable candidate inventory allows

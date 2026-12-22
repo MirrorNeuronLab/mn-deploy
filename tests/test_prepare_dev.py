@@ -109,9 +109,17 @@ cp "$HOME/payload" "$2"''',
     assert (tmp_path / "urls").read_text().splitlines() == [url, url]
 
 
-@pytest.mark.parametrize("existing_node", ["missing", "unsupported", "missing-npm"])
+@pytest.mark.parametrize(
+    "system,existing_node",
+    [
+        ("Linux", "missing"),
+        ("Linux", "unsupported"),
+        ("Linux", "missing-npm"),
+        ("Darwin", "missing"),
+    ],
+)
 def test_full_host_preparation_installs_missing_tools_and_reuses_them(
-    tmp_path, existing_node
+    tmp_path, system, existing_node
 ):
     scripts = tmp_path / "scripts"
     (scripts / "dev").mkdir(parents=True)
@@ -151,8 +159,10 @@ def test_full_host_preparation_installs_missing_tools_and_reuses_them(
             f"#!{sys.executable}\nimport hashlib, sys\nprint(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())\n"
         )
         (tools / "sha256sum").chmod(0o755)
+    machine = "arm64" if system == "Darwin" else "aarch64"
     executable(
-        tools / "uname", 'if [ "$1" = -s ]; then echo Linux; else echo aarch64; fi'
+        tools / "uname",
+        f'if [ "$1" = -s ]; then echo {system}; else echo {machine}; fi',
     )
     executable(tools / "id", "echo 0")
     executable(tools / "git", "exit 0")
@@ -168,6 +178,27 @@ if [ "$1" = install ]; then
 fi""",
     )
     executable(fixtures / "ok", "exit 0")
+    if system == "Darwin":
+        for tool in ("cc", "c++", "make", "cmake", "pkg-config", "xcode-select"):
+            executable(tools / tool, "exit 0")
+        executable(
+            tools / "brew",
+            '''echo "brew $*" >> "$HOME/calls"
+test "$*" = "install --formula elixir" || exit 1
+cp "$HOME/fixtures/ok" "$HOME/tools/elixir"
+cp "$HOME/fixtures/mix" "$HOME/tools/mix"''',
+        )
+        executable(
+            fixtures / "mix",
+            """case "$*" in
+  "local.hex --force --if-missing"|"local.rebar --force --if-missing")
+    if [ ! -f "$HOME/$1" ]; then
+      echo "mix $*" >> "$HOME/calls"
+      : > "$HOME/$1"
+    fi;;
+  *) exit 1;;
+esac""",
+        )
     executable(fixtures / "rustup", "exit 0")
     executable(fixtures / "rustc", "echo rustc 1.100.0")
     executable(fixtures / "cargo", "echo cargo 1.100.0")
@@ -195,7 +226,7 @@ case "$url" in
   https://sh.rustup.rs) file=rustup.sh;;
   https://astral.sh/uv/install.sh) file=uv.sh;;
   */SHASUMS256.txt) file=node-shasums.txt;;
-  */node-v24.24.0-linux-arm64.tar.gz) file=node.tar.gz;;
+  */node-v24.24.0-linux-arm64.tar.gz|*/node-v24.24.0-darwin-arm64.tar.gz) file=node.tar.gz;;
   *) exit 1;;
 esac
 cp "$HOME/fixtures/$file" "$2"''',
@@ -204,7 +235,7 @@ cp "$HOME/fixtures/$file" "$2"''',
         scripts / "dev" / PREPARE.name,
         'echo WASI >> "$HOME/calls"; echo /cached/wasi-sdk',
     )
-    name = "node-v24.24.0-linux-arm64"
+    name = f"node-v24.24.0-{system.lower()}-arm64"
     node_bin = fixtures / name / "bin"
     node_bin.mkdir(parents=True)
     executable(node_bin / "node", 'if [ "$1" = --version ]; then echo v24.24.0; fi')
@@ -265,10 +296,16 @@ cp "$HOME/fixtures/$file" "$2"''',
         )
         assert command.stdout.strip() == version
     calls = (tmp_path / "calls").read_text().splitlines()
-    assert any(
-        call.startswith("apt-get install") and "build-essential" in call
-        for call in calls
-    )
+    if system == "Darwin":
+        assert (tools / "elixir").is_file()
+        assert calls.count("brew install --formula elixir") == 1
+        assert calls.count("mix local.hex --force --if-missing") == 1
+        assert calls.count("mix local.rebar --force --if-missing") == 1
+    else:
+        assert any(
+            call.startswith("apt-get install") and "build-essential" in call
+            for call in calls
+        )
     assert calls.count("https://sh.rustup.rs") == 1
     assert calls.count("https://astral.sh/uv/install.sh") == 1
 

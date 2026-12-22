@@ -557,6 +557,7 @@ The Python publisher path printed by `scripts/setup_google_artifact_registry.sh`
 ./scripts/release.sh changed --apply
 ./scripts/release.sh changed --apply --only python web-ui
 ./scripts/release.sh changed --apply --only clients --publish-scripts
+./scripts/release.sh changed --apply --only clients --publish-clients-to-ios
 ./scripts/release.sh changed --apply --publish-scripts
 ./scripts/release.sh changed --apply --publish-scripts --remove-old-versions
 ```
@@ -851,6 +852,12 @@ uses `MN_PUBLISH_PYTHON`, the existing publishing environment (`MN_GAR_PUBLISH_V
 or `.venv-gar-publish` in `mn-deploy`), or `python3` on PATH when that environment
 is absent. Planning needs Python 3.12 with `packaging` and `tomllib`, without
 the publishing dependencies. Preview never installs dependencies.
+
+Use `--publish-clients-to-ios` with `all --apply` or `changed --apply` to
+copy the three checksum-verified GAR client Wasms into the sibling iOS app's
+`OtterDesk/Resources/Client` folder. Override the iOS checkout with
+`MN_IOS_APP_DIR`. The copy has its own `publish-clients-to-ios` aggregate
+resume phase.
 
 Run `./scripts/release.sh all --apply --publish-scripts` to also publish the
 tagged `install.sh` and `uninstall.sh` to the public website after the full

@@ -24,6 +24,7 @@ PLAN="Y"
 APPLY_SEEN="N"
 PLAN_SEEN="N"
 PUBLISH_SCRIPTS="N"
+PUBLISH_CLIENTS_TO_IOS="N"
 
 REPOSITORIES=(
   mn-api
@@ -41,7 +42,7 @@ REPOSITORIES=(
 
 usage() {
   cat <<'EOF'
-Usage: scripts/release.sh all [-v MAJOR.MINOR.PATCH] [--plan | --apply] [--publish-scripts] [--resume-from PHASE]
+Usage: scripts/release.sh all [-v MAJOR.MINOR.PATCH] [--plan | --apply] [--publish-scripts] [--publish-clients-to-ios] [--resume-from PHASE]
 
 Preview or publish the complete multi-repository release. The preview uses local
 tags and committed sources; publishing verifies artifacts before pushing tags.
@@ -52,6 +53,7 @@ Options:
       --plan             Preview without writes or publishing (default).
       --apply            Publish the release.
       --publish-scripts  Publish install.sh and uninstall.sh to the public website after release (requires --apply).
+      --publish-clients-to-ios  Copy the three released client Wasms into the local iOS app (requires --apply).
       --resume-from PHASE  Resume a prepared release; requires -v and --apply.
   -h, --help             Show this help.
 
@@ -59,10 +61,11 @@ Examples:
   scripts/release.sh all --plan
   scripts/release.sh all -v 1.2.30 --apply
   scripts/release.sh all --apply --publish-scripts
+  scripts/release.sh all --apply --publish-clients-to-ios
   scripts/release.sh all -v 1.2.30 --apply --resume-from web-ui
 
 Phases: prepare, computer-use, python, clients, sdk, motifs, skills-wasm,
-web-ui, membrane, core, tags, finalize, publish-scripts.
+web-ui, membrane, core, tags, finalize, publish-scripts, publish-clients-to-ios.
 
 See HOW_TO_RELEASE.md for prerequisites, artifacts, and recovery instructions.
 EOF
@@ -197,6 +200,7 @@ phase_rank() {
   tags) printf '10' ;;
   finalize) printf '11' ;;
   publish-scripts) printf '12' ;;
+  publish-clients-to-ios) printf '13' ;;
   *) die "Unknown release phase: $1" ;;
   esac
 }
@@ -209,6 +213,7 @@ report_resume_command() {
   local status=$?
   local publish_option=""
   if [[ "$PUBLISH_SCRIPTS" == Y ]]; then publish_option=" --publish-scripts"; fi
+  if [[ "$PUBLISH_CLIENTS_TO_IOS" == Y ]]; then publish_option+=" --publish-clients-to-ios"; fi
   if [[ "$status" -eq 65 && "$CURRENT_PHASE" == "python" ]]; then
     printf 'Next: prepare a new aggregate version with %s all --plan, then release it without --resume-from.\n' "$0" >&2
     return
@@ -561,13 +566,16 @@ Examples:
   scripts/release.sh all --plan
   scripts/release.sh all --apply
   scripts/release.sh all --apply --publish-scripts
+  scripts/release.sh all --apply --publish-clients-to-ios
   scripts/release.sh changed --plan
   scripts/release.sh changed --apply --only python web-ui
   scripts/release.sh changed --apply --publish-scripts
+  scripts/release.sh changed --apply --publish-clients-to-ios
   scripts/release.sh check-runtime --two-runtimes
 
 Both release commands default to a read-only plan; --apply publishes.
 The --publish-scripts option publishes the installers with all or changed --apply.
+The --publish-clients-to-ios option copies released client Wasms to the local iOS app.
 Run scripts/release.sh COMMAND --help for command-specific options.
 See HOW_TO_RELEASE.md for the full release guide.
 EOF
@@ -618,6 +626,7 @@ while [[ "$#" -gt 0 ]]; do
   --plan) PLAN="Y" PLAN_SEEN="Y" ;;
   --apply) PLAN="N" APPLY_SEEN="Y" ;;
   --publish-scripts) PUBLISH_SCRIPTS="Y" ;;
+  --publish-clients-to-ios) PUBLISH_CLIENTS_TO_IOS="Y" ;;
   -h | --help)
     usage
     exit 0
@@ -632,6 +641,8 @@ done
 [[ -z "$RESUME_FROM" || "$PLAN" == "N" ]] || die "--resume-from publishes; add --apply."
 [[ "$PUBLISH_SCRIPTS" == N || "$PLAN" == N ]] || die "--publish-scripts requires --apply."
 [[ "$RESUME_FROM" != publish-scripts || "$PUBLISH_SCRIPTS" == Y ]] || die "--resume-from publish-scripts requires --publish-scripts."
+[[ "$PUBLISH_CLIENTS_TO_IOS" == N || "$PLAN" == N ]] || die "--publish-clients-to-ios requires --apply."
+[[ "$RESUME_FROM" != publish-clients-to-ios || "$PUBLISH_CLIENTS_TO_IOS" == Y ]] || die "--resume-from publish-clients-to-ios requires --publish-clients-to-ios."
 
 if [[ "$PLAN" == "Y" ]]; then
   select_python_plan_environment
@@ -669,6 +680,10 @@ fi
 TAG="v${VERSION}"
 RESUME_FROM="${RESUME_FROM:-prepare}"
 phase_rank "$RESUME_FROM" >/dev/null
+
+if [[ "$PUBLISH_CLIENTS_TO_IOS" == Y ]]; then
+  "$PUBLISH_PYTHON" "${SCRIPT_DIR}/lib/publish-clients-to-ios.py" check "$TAG"
+fi
 
 CURRENT_PHASE="$RESUME_FROM"
 for command in git perl cmp; do
@@ -708,7 +723,7 @@ if [[ "$RESUME_FROM" == "prepare" ]]; then
   CURRENT_PHASE="prepare"
   prepare_release_metadata
   create_release_tags
-elif [[ "$RESUME_FROM" != publish-scripts ]]; then
+elif [[ "$RESUME_FROM" != publish-scripts && "$RESUME_FROM" != publish-clients-to-ios ]]; then
   check_resume_workspace
   if [[ "$PUBLISH_SCRIPTS" == Y ]]; then
     "$PUBLISH_PYTHON" "${SCRIPT_DIR}/lib/publish-release-scripts.py" prepare "$TAG"
@@ -729,9 +744,14 @@ if should_run_phase finalize; then
   CURRENT_PHASE="finalize"
   update_post_release_pins
 fi
-if [[ "$PUBLISH_SCRIPTS" == Y ]]; then
+if [[ "$PUBLISH_SCRIPTS" == Y ]] && should_run_phase publish-scripts; then
   CURRENT_PHASE="publish-scripts"
   "$PUBLISH_PYTHON" "${SCRIPT_DIR}/lib/publish-release-scripts.py" publish "$TAG"
+fi
+if [[ "$PUBLISH_CLIENTS_TO_IOS" == Y ]]; then
+  CURRENT_PHASE="publish-clients-to-ios"
+  "$PUBLISH_PYTHON" "${SCRIPT_DIR}/lib/publish-clients-to-ios.py" publish "$TAG" \
+    --project "$PROJECT" --location "$LOCATION" --repository "${MN_CLIENT_GAR_REPOSITORY:-mirrorneuron-binaries}"
 fi
 
 CURRENT_PHASE=""

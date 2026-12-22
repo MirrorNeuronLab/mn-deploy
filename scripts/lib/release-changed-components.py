@@ -1562,6 +1562,16 @@ def remove_old_versions(args, planned, old_images, directory):
     print(f"✓ Removed {len(deletions)} superseded GAR version(s).", flush=True)
 
 
+def publish_clients_to_ios(args, workspace, installer):
+    publisher = module("publish-clients-to-ios.py")
+    app = publisher.app_directory(workspace)
+    versions = {
+        package: default(installer, setting)
+        for package, setting in zip(CLIENT_REPOS, CLIENT_SETTINGS, strict=True)
+    }
+    publisher.publish(app, versions, **generic_registry(args))
+
+
 def release_options(args):
     options = {
         option: getattr(args, option)
@@ -1579,6 +1589,12 @@ def release_options(args):
     }
     if getattr(args, "python_packages", None):
         options["python_packages"] = sorted(args.python_packages)
+    if args.publish_clients_to_ios:
+        options["ios_app_dir"] = str(
+            module("publish-clients-to-ios.py").app_directory(
+                args.workspace_root.resolve()
+            )
+        )
     return options
 
 
@@ -1602,6 +1618,8 @@ def complete_release(args, workspace, pending, state):
     )
     if args.publish_scripts:
         publish_scripts(deploy, commit, state["website"], support)
+    if args.publish_clients_to_ios:
+        publish_clients_to_ios(args, workspace, planned["installer"])
     if args.remove_old_versions:
         remove_old_versions(
             args, planned, state["old_images"], pending.parent / state["identity"]
@@ -1637,6 +1655,11 @@ def main():
         "--publish-scripts",
         action="store_true",
         help=f"With --apply, copy install.sh and uninstall.sh to {WEBSITE}/public, then commit and push them.",
+    )
+    parser.add_argument(
+        "--publish-clients-to-ios",
+        action="store_true",
+        help="With --apply, copy the verified client Wasms from GAR into the local iOS app.",
     )
     parser.add_argument(
         "--remove-old-versions",
@@ -1716,6 +1739,8 @@ def main():
         parser.error(
             "--publish-scripts and --remove-old-versions are apply-only options"
         )
+    if args.publish_clients_to_ios and not args.apply:
+        parser.error("--publish-clients-to-ios requires --apply")
     if args.remove_old_versions and not args.publish_scripts:
         parser.error("--remove-old-versions requires --publish-scripts")
     workspace = args.workspace_root.resolve()
@@ -1725,6 +1750,9 @@ def main():
         return
     if not (workspace / "mn-deploy").is_dir():
         raise RuntimeError(f"Cannot find mn-deploy in {workspace}.")
+    if args.publish_clients_to_ios:
+        publisher = module("publish-clients-to-ios.py")
+        publisher.destination(publisher.app_directory(workspace))
     cache.mkdir(parents=True, exist_ok=True)
     with (cache / ".apply.lock").open("a") as lock:
         try:
@@ -1802,6 +1830,8 @@ def update(args, workspace, cache):
         ensure_sources(workspace, planned)
     if not planned["packages"] and not planned["components"]:
         print("✓ No changed components to publish.")
+        if args.apply and args.publish_clients_to_ios:
+            publish_clients_to_ios(args, workspace, planned["installer"])
         return
     print(f"==> New support/package index: {planned['support']}", flush=True)
     if not args.apply:
