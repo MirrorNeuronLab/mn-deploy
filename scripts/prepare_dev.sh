@@ -72,8 +72,9 @@ prepare_native_tools() {
       command -v elixir >/dev/null || packages+=(elixir)
       HOMEBREW_NO_ASK=1 HOMEBREW_ASK='' brew install --formula "${packages[@]}"
     fi
-    command -v elixir >/dev/null && command -v mix >/dev/null ||
+    if ! command -v elixir >/dev/null || ! command -v mix >/dev/null; then
       fail 'Elixir or Mix is unavailable. Check the Homebrew output and rerun.'
+    fi
     echo '==> Preparing Hex and Rebar'
     mix local.hex --force --if-missing
     mix local.rebar --force --if-missing
