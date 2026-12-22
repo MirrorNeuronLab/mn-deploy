@@ -198,7 +198,7 @@ function mn_report_system() {
     ;;
   Linux)
     ram="$(LC_ALL=C awk '$1 == "MemTotal:" {printf "%.1f GiB RAM", $2 / 1048576; exit}' /proc/meminfo 2>/dev/null || true)"
-    if [ -d /proc/driver/nvidia/gpus ]; then gpu="NVIDIA GPU"; fi
+    if [ -d "$MN_NVIDIA_GPUS_DIR" ]; then gpu="NVIDIA GPU"; fi
     for device in /sys/class/drm/card[0-9]*/device/vendor; do
       if [ -n "$gpu" ]; then break; fi
       if [ ! -r "$device" ] || ! IFS= read -r vendor <"$device"; then
@@ -622,6 +622,67 @@ function mn_ensure_podman_for_install() {
   mn_start_podman install || return 1
   PODMAN_HOST_SOCKET="$(mn_resolve_podman_socket)" || return 1
   export PODMAN_HOST_SOCKET
+}
+
+# Linux paths used by the GPU check. Tests replace them after sourcing this file.
+MN_NVIDIA_GPUS_DIR=/proc/driver/nvidia/gpus
+MN_NVIDIA_CDI_SPEC=/var/run/cdi/nvidia.yaml
+MN_NVIDIA_CDI_ENV=/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env
+
+# Return 1 only when Podman reports that it can't find the NVIDIA devices. It
+# looks them up before it starts the command, so an empty folder is enough and
+# no image is needed. The command itself never exists.
+function mn_podman_finds_nvidia_gpus() {
+  local root output
+  root="$(mktemp -d "${TMPDIR:-/tmp}/mn-gpu-check.XXXXXXXX")" || return 0
+  output="$(LC_ALL=C mn_podman_with_timeout 20 run --rm --network none \
+    --device nvidia.com/gpu=all --rootfs "$root" /mn-gpu-check 2>&1 || true)"
+  # Rootless Podman can leave folders that only its own namespace can remove.
+  rm -rf --one-file-system -- "$root" 2>/dev/null ||
+    podman unshare rm -rf --one-file-system -- "$root" 2>/dev/null || true
+  case "$output" in
+  *"unresolvable CDI devices"*) return 1 ;;
+  esac
+}
+
+# Podman 4, which Ubuntu 24.04 installs, rejects NVIDIA's device file when it has
+# the additionalGids field. Ask NVIDIA's refresh service to leave the field out.
+# The service reads this setting again after each driver or toolkit update.
+function mn_configure_nvidia_cdi() {
+  local flag=no-additional-gids-for-device-nodes name=NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS flags=""
+  if [ -r "$MN_NVIDIA_CDI_ENV" ]; then
+    flags="$(sed -n "s/^${name}=//p" "$MN_NVIDIA_CDI_ENV" | tail -n 1 | tr -d "\"'")"
+  fi
+  case ",$flags," in
+  *",$flag,"*) ;;
+  *)
+    # The last assignment wins, so keep any flags that are already set. The
+    # leading newline protects a last line that has no line ending.
+    printf '\n%s=%s\n' "$name" "${flags:+$flags,}$flag" |
+      mn_podman_admin tee -a "$MN_NVIDIA_CDI_ENV" >/dev/null || return 1
+    ;;
+  esac
+  mn_podman_admin systemctl restart nvidia-cdi-refresh.service
+}
+
+# GPU workers get their GPUs from Podman as CDI devices. A computer without a
+# working GPU setup can still run every other job, so this never fails the install.
+function mn_prepare_podman_gpus() {
+  if [ "$(uname -s)" != Linux ] || [ ! -d "$MN_NVIDIA_GPUS_DIR" ] ||
+    [ -n "${CONTAINER_HOST:-}${CONTAINER_CONNECTION:-}" ]; then
+    return 0
+  fi
+  if mn_podman_finds_nvidia_gpus; then return 0; fi
+  if grep -q additionalGids "$MN_NVIDIA_CDI_SPEC" 2>/dev/null &&
+    systemctl cat nvidia-cdi-refresh.service >/dev/null 2>&1; then
+    printf '==> Making the NVIDIA GPU available to Podman (needs administrator access)\n' >&3
+    if mn_configure_nvidia_cdi && mn_podman_finds_nvidia_gpus; then
+      mn_print_stage_result "GPU" "available to Podman"
+      return 0
+    fi
+  fi
+  print_warning "Podman can't use this computer's NVIDIA GPU, so GPU jobs won't run here. Other jobs aren't affected."
+  printf 'Next: follow "GPU jobs" in the mn-deploy README, then rerun the installer.\n' >&3
 }
 
 function mn_prepare_runtime_podman() {
@@ -1960,6 +2021,7 @@ function mn_begin_runtime_install() {
     return 1
   fi
   mn_print_stage_result "Container engine" "Podman ready"
+  mn_prepare_podman_gpus
 }
 
 function mn_start_installed_runtime() {

@@ -150,6 +150,14 @@ The installer installs the Podman CLI and its platform dependencies on the
 host. The Compose provider runs in an image and Core includes the
 checksum-pinned remote CLI. Client-only installations launch the three Wasm components on host Wasmtime.
 
+On Linux with an NVIDIA GPU and a local Podman, every runtime install mode checks
+that Podman resolves `nvidia.com/gpu=all`. If it doesn't, and NVIDIA's device file
+has the `additionalGids` field that Podman 4 rejects, the installer adds
+`no-additional-gids-for-device-nodes` to the flags in
+`/etc/nvidia-container-toolkit/nvidia-cdi-refresh.env` and restarts
+`nvidia-cdi-refresh.service`. It keeps existing flags and is safe to repeat. A GPU
+that stays unavailable is a warning, never an installation failure.
+
 All modes use the single `mn runtime start` contract. There is no worker-only
 runtime, and worker-only installer flags are rejected.
 

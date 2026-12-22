@@ -313,6 +313,33 @@ needs cleaning` means the VM filesystem needs repair. Reinstalling MirrorNeuron
 cannot repair it. Preserve the VM disk if its images or volumes matter; removing
 the machine also removes data belonging to other Podman workloads.
 
+### GPU jobs
+
+GPU jobs on Linux need the NVIDIA driver and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+Neither installer installs them. When a computer has an NVIDIA GPU, `install.sh` and
+`install_dev.sh` check that Podman can use it.
+
+Podman 4, which Ubuntu 24.04 installs, can't read the device file that current toolkits
+write. The installers then add one setting to NVIDIA's refresh service and restart it,
+which needs administrator access. They change nothing if Podman can already use the GPU.
+If the GPU still isn't available, they print a warning and finish the installation, since
+other jobs don't need it. To apply the setting yourself:
+
+```bash
+echo NVIDIA_CTK_CDI_GENERATE_FEATURE_FLAGS=no-additional-gids-for-device-nodes |
+  sudo tee -a /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env
+sudo systemctl restart nvidia-cdi-refresh.service
+```
+
+This command lists the GPU's devices when Podman can use it:
+
+```bash
+podman run --rm --device nvidia.com/gpu=all docker.io/library/redis:8 ls /dev
+```
+
+The uninstaller leaves the setting in place because other containers may use it.
+
 Start an existing engine or machine with:
 
 ```bash
