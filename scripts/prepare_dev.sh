@@ -6,7 +6,7 @@ usage='Usage: ./scripts/prepare_dev.sh'
 case ${1:-} in
 -h | --help)
   echo "$usage"
-  echo 'Prepare native build tools, Rust, Python, Node.js and npm, Elixir/Hex/Rebar and OpenJDK (macOS), the WASI SDK and Podman.'
+  echo 'Prepare native build tools, Rust with its coverage tools, Python, Node.js and npm, Elixir/Hex/Rebar and OpenJDK (macOS), the WASI SDK and Podman.'
   exit 0
   ;;
 esac
@@ -139,6 +139,14 @@ prepare_rust() {
   if ! cargo fmt --version || ! cargo clippy --version; then
     fail 'rustfmt or Clippy is unavailable. Check the rustup output and rerun.'
   fi
+  # mn_test --rust-coverage in mn-system-tests needs the LLVM tools and cargo-llvm-cov.
+  if ! rustup component list --installed | grep '^llvm-tools' >/dev/null; then
+    rustup component add llvm-tools
+  fi
+  if ! cargo llvm-cov --version >/dev/null 2>&1; then
+    cargo install cargo-llvm-cov --version 0.9.2 --locked
+  fi
+  cargo llvm-cov --version || fail 'cargo-llvm-cov is unavailable. Check the Cargo output and rerun.'
 }
 
 python_ready() {

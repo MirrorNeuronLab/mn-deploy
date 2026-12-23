@@ -209,13 +209,25 @@ esac""",
     # The minimal Rust profile has neither rustfmt nor Clippy.
     executable(
         fixtures / "rustup",
-        '''echo "rustup $*" >> "$HOME/calls"
-test "$*" = "component add rustfmt clippy" && : > "$HOME/rust-components"''',
+        """if [ "$*" = "component list --installed" ]; then
+  if [ -f "$HOME/llvm-tools" ]; then echo llvm-tools-aarch64; fi
+  exit 0
+fi
+echo "rustup $*" >> "$HOME/calls"
+case "$*" in
+  "component add rustfmt clippy") : > "$HOME/rust-components";;
+  "component add llvm-tools") : > "$HOME/llvm-tools";;
+  *) exit 1;;
+esac""",
     )
     executable(fixtures / "rustc", "echo rustc 1.100.0")
     executable(
         fixtures / "cargo",
-        """case "$1" in fmt|clippy) test -f "$HOME/rust-components" || exit 1;; esac
+        """case "$1" in
+  fmt|clippy) test -f "$HOME/rust-components" || exit 1;;
+  llvm-cov) test -f "$HOME/llvm-cov" || exit 1;;
+  install) echo "cargo $*" >> "$HOME/calls"; : > "$HOME/llvm-cov";;
+esac
 echo cargo 1.100.0""",
     )
     executable(
@@ -326,6 +338,8 @@ cp "$HOME/fixtures/$file" "$2"''',
         )
     assert calls.count("https://sh.rustup.rs") == 1
     assert calls.count("rustup component add rustfmt clippy") == 1
+    assert calls.count("rustup component add llvm-tools") == 1
+    assert calls.count("cargo install cargo-llvm-cov --version 0.9.2 --locked") == 1
     assert calls.count("https://astral.sh/uv/install.sh") == 1
 
     # Hosts prepared by earlier versions only have the cached Node distribution.

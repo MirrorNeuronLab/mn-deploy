@@ -76,7 +76,7 @@ From the `mn-deploy` checkout, prepare a new development host and install from s
 
 The preparation script checks the native C/C++ build tools and `protoc`, installs missing tools
 using the host package manager, prepares Rust with rustup (including rustfmt and
-Clippy for the pre-push hooks), uv and Python 3.12,
+Clippy for the pre-push hooks, and `cargo-llvm-cov` for `mn_test --rust-coverage`), uv and Python 3.12,
 Node.js and npm, the WASI SDK, and Podman. On macOS it also installs OpenJDK when
 Java 11 or later is missing, for the TLA+ model checks in `mn-system-tests`. It supports macOS and Linux
 (APT, DNF and Pacman), including ARM64 Spark hosts. Package installation may
