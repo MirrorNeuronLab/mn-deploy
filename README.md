@@ -77,7 +77,8 @@ From the `mn-deploy` checkout, prepare a new development host and install from s
 The preparation script checks the native C/C++ build tools and `protoc`, installs missing tools
 using the host package manager, prepares Rust with rustup (including rustfmt and
 Clippy for the pre-push hooks), uv and Python 3.12,
-Node.js and npm, the WASI SDK, and Podman. It supports macOS and Linux
+Node.js and npm, the WASI SDK, and Podman. On macOS it also installs OpenJDK when
+Java 11 or later is missing, for the TLA+ model checks in `mn-system-tests`. It supports macOS and Linux
 (APT, DNF and Pacman), including ARM64 Spark hosts. Package installation may
 require sudo. On macOS, install the Xcode Command Line Tools and Homebrew first.
 The script reuses working tools and installs a checksum-verified Node.js 24
@@ -1026,7 +1027,7 @@ their selected Linux or macOS owner. Run `mn model add nano` to prepare Bolt and
 to exercise its LiteLLM route. The first start downloads the GGUF weights
 into the model's host cache. Later starts reuse that cache. The SDK can
 provision a verified native binary or use `MN_LLAMA_SERVER`.
-[SDK model guide](../mn-python-sdk/docs/docker-models.md)
+See the [model runtime guide](../mn-docs/model-runtime.md#local-model-serving).
 
 The Web UI sidecar supports owner-scoped Job UI forwarding across connected
 computers, including live WebSockets. It requires the matching API relay and SDK

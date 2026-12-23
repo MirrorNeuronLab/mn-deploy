@@ -6,7 +6,7 @@ usage='Usage: ./scripts/prepare_dev.sh'
 case ${1:-} in
 -h | --help)
   echo "$usage"
-  echo 'Prepare native build tools, Rust, Python, Node.js and npm, Elixir/Hex/Rebar (macOS), the WASI SDK and Podman.'
+  echo 'Prepare native build tools, Rust, Python, Node.js and npm, Elixir/Hex/Rebar and OpenJDK (macOS), the WASI SDK and Podman.'
   exit 0
   ;;
 esac
@@ -47,6 +47,17 @@ native_tools_ready() {
     c++ -x c++ -fsyntax-only - <<<'#include <cstdlib>' >/dev/null 2>&1
 }
 
+# TLA+ model checking in mn-system-tests needs Java 11 or later. macOS ships a
+# java stub that only prints an install prompt, and Homebrew does not link its
+# JDK, so run each candidate instead of checking PATH.
+java_ready() {
+  local java
+  for java in "${JAVA_HOME:+$JAVA_HOME/bin/}java" java "$(brew --prefix openjdk 2>/dev/null)/bin/java"; do
+    if "$java" -version 2>&1 | grep -E 'version "(1[1-9]|[2-9][0-9])' >/dev/null; then return; fi
+  done
+  return 1
+}
+
 prepare_native_tools() {
   local os prefix
   os=$(uname -s)
@@ -64,19 +75,21 @@ prepare_native_tools() {
       done
     fi
     if ! command -v cmake >/dev/null || ! command -v pkg-config >/dev/null ||
-      ! command -v protoc >/dev/null || ! command -v elixir >/dev/null; then
+      ! command -v protoc >/dev/null || ! command -v elixir >/dev/null || ! java_ready; then
       command -v brew >/dev/null ||
-        fail 'Install Homebrew (https://brew.sh/) to provision cmake, pkg-config, protoc and Elixir, then rerun.'
+        fail 'Install Homebrew (https://brew.sh/) to provision cmake, pkg-config, protoc, Elixir and OpenJDK, then rerun.'
       local -a packages=()
       command -v cmake >/dev/null || packages+=(cmake)
       command -v pkg-config >/dev/null || packages+=(pkgconf)
       command -v protoc >/dev/null || packages+=(protobuf)
       command -v elixir >/dev/null || packages+=(elixir)
+      java_ready || packages+=(openjdk)
       HOMEBREW_NO_ASK=1 HOMEBREW_ASK='' brew install --formula "${packages[@]}"
     fi
     if ! command -v elixir >/dev/null || ! command -v mix >/dev/null; then
       fail 'Elixir or Mix is unavailable. Check the Homebrew output and rerun.'
     fi
+    java_ready || fail 'Java 11 or later is unavailable. Check the Homebrew output and rerun.'
     echo '==> Preparing Hex and Rebar'
     mix local.hex --force --if-missing
     mix local.rebar --force --if-missing

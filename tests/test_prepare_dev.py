@@ -183,12 +183,18 @@ fi""",
             executable(tools / tool, "exit 0")
         executable(
             tools / "brew",
-            '''echo "brew $*" >> "$HOME/calls"
-test "$*" = "install --formula protobuf elixir" || exit 1
+            '''if [ "$*" = "--prefix openjdk" ]; then echo "$HOME/openjdk"; exit; fi
+echo "brew $*" >> "$HOME/calls"
+test "$*" = "install --formula protobuf elixir openjdk" || exit 1
+mkdir -p "$HOME/openjdk/bin"
+cp "$HOME/fixtures/java" "$HOME/openjdk/bin/java"
 cp "$HOME/fixtures/ok" "$HOME/tools/protoc"
 cp "$HOME/fixtures/ok" "$HOME/tools/elixir"
 cp "$HOME/fixtures/mix" "$HOME/tools/mix"''',
         )
+        # macOS ships a stub, and Homebrew leaves its JDK off PATH.
+        executable(tools / "java", "echo Unable to locate a Java Runtime. >&2; exit 1")
+        executable(fixtures / "java", "echo 'openjdk version \"25.0.1\"' >&2")
         executable(
             fixtures / "mix",
             """case "$*" in
@@ -308,7 +314,7 @@ cp "$HOME/fixtures/$file" "$2"''',
     calls = (tmp_path / "calls").read_text().splitlines()
     if system == "Darwin":
         assert (tools / "elixir").is_file()
-        assert calls.count("brew install --formula protobuf elixir") == 1
+        assert calls.count("brew install --formula protobuf elixir openjdk") == 1
         assert calls.count("mix local.hex --force --if-missing") == 1
         assert calls.count("mix local.rebar --force --if-missing") == 1
     else:
