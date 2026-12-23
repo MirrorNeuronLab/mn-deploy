@@ -39,7 +39,7 @@ admin() {
 
 native_tools_ready() {
   local tool
-  for tool in git curl cc c++ make cmake pkg-config tar gzip; do
+  for tool in git curl cc c++ make cmake pkg-config protoc tar gzip; do
     command -v "$tool" >/dev/null || return 1
   done
   command -v sha256sum >/dev/null || command -v shasum >/dev/null || return 1
@@ -63,12 +63,14 @@ prepare_native_tools() {
         fi
       done
     fi
-    if ! command -v cmake >/dev/null || ! command -v pkg-config >/dev/null || ! command -v elixir >/dev/null; then
+    if ! command -v cmake >/dev/null || ! command -v pkg-config >/dev/null ||
+      ! command -v protoc >/dev/null || ! command -v elixir >/dev/null; then
       command -v brew >/dev/null ||
-        fail 'Install Homebrew (https://brew.sh/) to provision cmake, pkg-config and Elixir, then rerun.'
+        fail 'Install Homebrew (https://brew.sh/) to provision cmake, pkg-config, protoc and Elixir, then rerun.'
       local -a packages=()
       command -v cmake >/dev/null || packages+=(cmake)
       command -v pkg-config >/dev/null || packages+=(pkgconf)
+      command -v protoc >/dev/null || packages+=(protobuf)
       command -v elixir >/dev/null || packages+=(elixir)
       HOMEBREW_NO_ASK=1 HOMEBREW_ASK='' brew install --formula "${packages[@]}"
     fi
@@ -84,16 +86,16 @@ prepare_native_tools() {
     echo '==> Installing native build dependencies'
     if command -v apt-get >/dev/null; then
       admin apt-get update
-      admin apt-get install -y --no-install-recommends build-essential cmake pkg-config \
+      admin apt-get install -y --no-install-recommends build-essential cmake pkg-config protobuf-compiler \
         git curl ca-certificates tar gzip coreutils
     elif command -v dnf >/dev/null; then
-      local -a packages=(gcc gcc-c++ make cmake pkgconf-pkg-config git ca-certificates tar gzip)
+      local -a packages=(gcc gcc-c++ make cmake pkgconf-pkg-config protobuf-compiler git ca-certificates tar gzip)
       command -v curl >/dev/null || packages+=(curl)
       admin dnf install -y "${packages[@]}"
     elif command -v pacman >/dev/null; then
-      admin pacman -S --needed --noconfirm base-devel cmake pkgconf git curl ca-certificates tar gzip coreutils
+      admin pacman -S --needed --noconfirm base-devel cmake pkgconf protobuf git curl ca-certificates tar gzip coreutils
     else
-      fail 'Install the C/C++ compiler and headers, make, cmake, pkg-config, Git and curl for your Linux distribution, then rerun.'
+      fail 'Install the C/C++ compiler and headers, make, cmake, pkg-config, protoc, Git and curl for your Linux distribution, then rerun.'
     fi
     ;;
   *) fail "Unsupported development host OS: $os" ;;
@@ -116,6 +118,13 @@ prepare_rust() {
   fi
   if ! command -v rustup >/dev/null || ! rustc --version || ! cargo --version; then
     fail 'Rust is unavailable. Check the rustup output and rerun.'
+  fi
+  # The minimal profile omits the components that the pre-push hooks run.
+  if ! cargo fmt --version >/dev/null 2>&1 || ! cargo clippy --version >/dev/null 2>&1; then
+    rustup component add rustfmt clippy
+  fi
+  if ! cargo fmt --version || ! cargo clippy --version; then
+    fail 'rustfmt or Clippy is unavailable. Check the rustup output and rerun.'
   fi
 }
 

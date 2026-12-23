@@ -174,7 +174,7 @@ def test_full_host_preparation_installs_missing_tools_and_reuses_them(
         tools / "apt-get",
         """echo "apt-get $*" >> "$HOME/calls"
 if [ "$1" = install ]; then
-  for tool in cc c++ make cmake pkg-config; do cp "$HOME/fixtures/ok" "$HOME/tools/$tool"; done
+  for tool in cc c++ make cmake pkg-config protoc; do cp "$HOME/fixtures/ok" "$HOME/tools/$tool"; done
 fi""",
     )
     executable(fixtures / "ok", "exit 0")
@@ -184,7 +184,8 @@ fi""",
         executable(
             tools / "brew",
             '''echo "brew $*" >> "$HOME/calls"
-test "$*" = "install --formula elixir" || exit 1
+test "$*" = "install --formula protobuf elixir" || exit 1
+cp "$HOME/fixtures/ok" "$HOME/tools/protoc"
 cp "$HOME/fixtures/ok" "$HOME/tools/elixir"
 cp "$HOME/fixtures/mix" "$HOME/tools/mix"''',
         )
@@ -199,9 +200,18 @@ cp "$HOME/fixtures/mix" "$HOME/tools/mix"''',
   *) exit 1;;
 esac""",
         )
-    executable(fixtures / "rustup", "exit 0")
+    # The minimal Rust profile has neither rustfmt nor Clippy.
+    executable(
+        fixtures / "rustup",
+        '''echo "rustup $*" >> "$HOME/calls"
+test "$*" = "component add rustfmt clippy" && : > "$HOME/rust-components"''',
+    )
     executable(fixtures / "rustc", "echo rustc 1.100.0")
-    executable(fixtures / "cargo", "echo cargo 1.100.0")
+    executable(
+        fixtures / "cargo",
+        """case "$1" in fmt|clippy) test -f "$HOME/rust-components" || exit 1;; esac
+echo cargo 1.100.0""",
+    )
     executable(
         fixtures / "rustup.sh",
         """mkdir -p "$CARGO_HOME/bin"
@@ -298,15 +308,18 @@ cp "$HOME/fixtures/$file" "$2"''',
     calls = (tmp_path / "calls").read_text().splitlines()
     if system == "Darwin":
         assert (tools / "elixir").is_file()
-        assert calls.count("brew install --formula elixir") == 1
+        assert calls.count("brew install --formula protobuf elixir") == 1
         assert calls.count("mix local.hex --force --if-missing") == 1
         assert calls.count("mix local.rebar --force --if-missing") == 1
     else:
         assert any(
-            call.startswith("apt-get install") and "build-essential" in call
+            call.startswith("apt-get install")
+            and "build-essential" in call
+            and "protobuf-compiler" in call
             for call in calls
         )
     assert calls.count("https://sh.rustup.rs") == 1
+    assert calls.count("rustup component add rustfmt clippy") == 1
     assert calls.count("https://astral.sh/uv/install.sh") == 1
 
     # Hosts prepared by earlier versions only have the cached Node distribution.

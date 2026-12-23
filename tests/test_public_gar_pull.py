@@ -150,8 +150,18 @@ elif args[:2] == ['image', 'inspect']:
     if 'image.version' in fmt: print('v1.3.57')
     elif 'image.revision' in fmt: print('revision')
     elif 'RepoDigests' in fmt: print(args[-1] + '@sha256:' + 'a' * 64)
+elif args[0] == 'run':
+    # Run the program that the container would, with the container's environment.
+    entry = args.index('--entrypoint')
+    with open(os.environ['TEST_LOG'] + '.run', 'a') as log:
+        print(json.dumps(args[:entry + 3]), file=log)
+    passed = dict(args[i + 1].split('=', 1) for i in range(entry) if args[i] == '--env' and '=' in args[i + 1])
+    os.execve(args[entry + 1], ['bash', *args[entry + 3:]], {{**os.environ, **passed}})
 """)
     podman.chmod(0o755)
+    python = bin_dir / "python3"
+    python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    python.chmod(0o755)
     selected_image = (
         image
         or PUBLIC
@@ -162,7 +172,9 @@ elif args[:2] == ['image', 'inspect']:
     for name in ("mn_run_logged", "mn_anonymous_podman", "mn_pull_public_gar_image"):
         script += "\n".join(function(name)) + "\n"
     if target == "core":
-        script += "\n".join(function("install_core_from_gar")) + "\n"
+        for name in ("mn_container_command", "install_core_from_gar"):
+            script += "\n".join(function(name)) + "\n"
+        script += "mn_resolve_podman_socket() { echo /run/test/podman.sock; }\n"
         script += 'core_gar_image_for_tag() { printf "%s" "$TEST_IMAGE"; }\n'
         call = "install_core_from_gar"
     else:
@@ -228,6 +240,11 @@ def test_public_pulls_bypass_helpers_and_preserve_connection(
     if target == "core":
         metadata = json.loads((tmp_path / "installed/metadata.json").read_text())
         assert metadata["core_image_digest"] == "sha256:" + "a" * 64
+        # The host may have no Python, so the pulled image writes this file.
+        run = json.loads((tmp_path / "log.run").read_text())
+        home = tmp_path / "installed"
+        assert run[-1] == record["image"] and "--pull=never" in run
+        assert f"{home}:{home}:rw" in run
 
 
 @pytest.mark.parametrize("target", ["core", "membrane"])

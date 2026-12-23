@@ -89,8 +89,9 @@ case "$name:$*" in
   'systemctl:'*|'apt-get:update'|'apt-get:install -y --no-install-recommends podman') ;;
   'ps:'*) echo 'Wed Nov 25 12:00:00 2026';;
   'rustc:--print target-libdir --target wasm32-wasip2') echo "$TEST_ROOT/wasm-target";;
-  'rustc:--print target-libdir --target wasm32-unknown-unknown') echo "$TEST_ROOT/component-target";;
-  'rustup:target add wasm32-unknown-unknown') mkdir "$TEST_ROOT/component-target";;
+  'rustc:+1.100.0 --print target-libdir --target wasm32-unknown-unknown') exit 1;;
+  'rustup:toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown')
+    mkdir "$TEST_ROOT/component-target";;
   'sleep:1') ;;
   *) exit 95;;
 esac

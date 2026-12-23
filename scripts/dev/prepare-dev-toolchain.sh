@@ -102,9 +102,12 @@ if ! check_sdk "$sdk"; then
 fi
 
 if [[ -z $mode ]]; then
-  # The Membrane engine component is a plain WebAssembly module, without WASI.
-  if [[ ! -d "$(rustc --print target-libdir --target wasm32-unknown-unknown)" ]]; then
-    rustup target add wasm32-unknown-unknown >&2
+  # Membrane's components are plain WebAssembly modules, without WASI. The SDK pins
+  # their bytes, so Membrane builds them with this Rust release (see its xtask).
+  release=1.100.0
+  library=$(RUSTUP_AUTO_INSTALL=0 rustc "+$release" --print target-libdir --target wasm32-unknown-unknown 2>/dev/null) || library=
+  if [[ ! -d $library ]]; then
+    rustup toolchain install "$release" --profile minimal --target wasm32-unknown-unknown >&2
   fi
   # Keep the SDK path as the only stdout so callers can export WASI_SDK_PATH.
   (

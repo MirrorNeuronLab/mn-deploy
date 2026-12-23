@@ -74,8 +74,9 @@ From the `mn-deploy` checkout, prepare a new development host and install from s
 ./install_dev.sh
 ```
 
-The preparation script checks the native C/C++ build tools, installs missing tools
-using the host package manager, prepares Rust with rustup, uv and Python 3.12,
+The preparation script checks the native C/C++ build tools and `protoc`, installs missing tools
+using the host package manager, prepares Rust with rustup (including rustfmt and
+Clippy for the pre-push hooks), uv and Python 3.12,
 Node.js and npm, the WASI SDK, and Podman. It supports macOS and Linux
 (APT, DNF and Pacman), including ARM64 Spark hosts. Package installation may
 require sudo. On macOS, install the Xcode Command Line Tools and Homebrew first.
@@ -97,8 +98,8 @@ Use `./install_dev.sh --reset --clear-models` to clear both. Each command
 requires typing `YES`.
 
 The full preparation invokes `./scripts/dev/prepare-dev-toolchain.sh` to prepare
-the Rust `wasm32-wasip2` target, the `wasm32-unknown-unknown` target that builds
-Membrane's engine component, the WASI C toolchain used to build `mn-api`, and
+the Rust `wasm32-wasip2` target, the Rust 1.100.0 toolchain that builds
+Membrane's components, the WASI C toolchain used to build `mn-api`, and
 Podman. This helper installs Podman if needed and verifies its API before reporting success.
 On Linux (including ARM64 Spark) and macOS, it downloads the host's pinned
 WASI SDK, verifies its SHA-256 checksum, and caches it under
