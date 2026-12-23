@@ -5,8 +5,8 @@ apply only to `mn-deploy`.
 
 ## Start Here
 
-Read `SPEC.md`, `README.md`, the complete target script, related support files,
-and installer regression tests before editing. Check `git status`; installer
+Read the complete target script, its support files and its regression tests before
+editing, plus the sections of `SPEC.md` and `README.md` that cover it. Check `git status`; installer
 work is high impact, so preserve unrelated changes and avoid unrequested live
 installation or cleanup.
 
@@ -87,6 +87,9 @@ installation or cleanup.
   actionable instruction to commit, stash, or resolve the work. Automation
   must not guess which side is newer.
 
+`git_commit_push_all.sh` commits and pushes every pending change in every sibling
+repository. Run it only when the user asks for it.
+
 ## CLI Output Standards
 
 - Default output is concise and action oriented; verbose diagnostics stay
@@ -108,7 +111,15 @@ bash -n uninstall.sh
 find . -path './.git' -prune -o -name '*.sh' -print0 | xargs -0 -n1 bash -n
 ```
 
-Run the installer contract tests from `mn-system-tests` for behavioral changes.
+For behavioral changes, run the offline tests with Python 3.12 and pytest, then the
+installer contract tests from `../mn-system-tests`:
+
+```bash
+python -m pytest tests -q
+for script in tests/shell/*.sh; do bash "$script" || echo "FAILED $script"; done
+(cd ../mn-system-tests && .venv/bin/mn_test --suite installer)
+```
+
 Use an isolated temporary `MN_HOME` only when a real smoke test is explicitly
 authorized, and report any platform/mode not exercised.
 
