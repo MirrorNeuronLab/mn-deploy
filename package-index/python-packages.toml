@@ -38,6 +38,15 @@ binary_default = false
 source_hash = "v2:22dd4b0f8410d76d0cb683e7905b97c9e6fbc11f5b5e32659e2e394df838420f"
 
 [[packages]]
+name = "mirrorneuron-code-proof-skill"
+path = "mn-skills/code_proof_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:3104b1b5470b6f72df174b464767a938be93998d2691fcc34fd02c1314b303fb"
+
+[[packages]]
 name = "mirrorneuron-docs-to-markdown-skill"
 path = "mn-skills/docs_to_markdown_skill"
 publish_group = "skill"
@@ -110,6 +119,15 @@ binary_default = false
 source_hash = "v2:5982cc9728a83ae1289fd9221b2495e5d75b63debe78cbdff6b7c97716472c3a"
 
 [[packages]]
+name = "mirrorneuron-graph-algorithms-skill"
+path = "mn-skills/graph_algorithms_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:6be506eff4b140ee69f1dd78a40fdf38078f45ca36050afd83fbc4189fb55f45"
+
+[[packages]]
 name = "mirrorneuron-graph-analysis-skill"
 path = "mn-skills/graph_analysis_skill"
 publish_group = "skill"
@@ -117,6 +135,24 @@ version = "1.3.59"
 installer_groups = ["skill"]
 binary_default = false
 source_hash = "v2:5cc7adc4d1e92597a0c68f03915b6ea1d94725138bdbcfe789f37f2418f4f81a"
+
+[[packages]]
+name = "mirrorneuron-graph-dynamics-skill"
+path = "mn-skills/graph_dynamics_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:8ae12c9ee5153b3a07a250ca3348e0ffc25644afceab6845eb23bef3430d84d0"
+
+[[packages]]
+name = "mirrorneuron-graph-forecasting-skill"
+path = "mn-skills/graph_forecasting_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:ca1c4f6ebb4f664b2e69bf45732ac49111cee8469b8856a2f66acb9d5623ae0d"
 
 [[packages]]
 name = "mirrorneuron-grounded-output-skill"
@@ -144,6 +180,15 @@ version = "0.1.0"
 installer_groups = ["skill"]
 binary_default = false
 source_hash = "v2:b0318bd9f9485ea8915ed1fbfdec5c50fc9f729b7fa483d156e3ebaa083c5a2d"
+
+[[packages]]
+name = "mirrorneuron-knowledge-graph-skill"
+path = "mn-skills/knowledge_graph_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:c7106bcdbf80ef382ead21d51fee7df812eb8e05f00ffb42a10bc125661f9faf"
 
 [[packages]]
 name = "mirrorneuron-live-video-analysis-skill"
@@ -189,6 +234,24 @@ version = "1.3.59"
 installer_groups = ["skill"]
 binary_default = false
 source_hash = "v2:cd11b5af36e4c38d50a9416ad02017380d9619e25bd35e3db1a55111b8b3c561"
+
+[[packages]]
+name = "mirrorneuron-model-checking-skill"
+path = "mn-skills/model_checking_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:6a91e58da4b75ed20a928af29ecf988a24ddee51446f168e8d2e3e24f7924e23"
+
+[[packages]]
+name = "mirrorneuron-policy-proof-skill"
+path = "mn-skills/policy_proof_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:0e63308ffee4084c1ed54ccea18962d97353ff24ccea6dd427f0d8d5b1c3bc1e"
 
 [[packages]]
 name = "mirrorneuron-process-map-skill"
@@ -337,6 +400,7 @@ source_hash = "v2:94cae0decabb0bcc8962b8c7ca4864bd2a53e0e7794c65d4c8cfc29cf63eb7
 # mn-sdk ships as one versioned set: this wheel (here) and its native host
 # binaries (GAR generic mn-sdk). A changed release bumps both together: the
 # update script writes python/pyproject.toml and rust/Cargo.toml (+ Cargo.lock).
+
 [[packages]]
 name = "mn-sdk"
 path = "mn-sdk/python"

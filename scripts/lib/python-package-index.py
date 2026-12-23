@@ -161,10 +161,6 @@ def source_fingerprint(
     return "v2:" + digest.hexdigest()
 
 
-def source_matches(workspace: Path, relative: str, expected: str, **kwargs) -> bool:
-    return expected == source_fingerprint(workspace, relative, **kwargs)
-
-
 def sdk_version_files(repo: Path, version: str) -> dict[str, str]:
     """Advance the authoring wheel and all native workspace members together."""
     python = (repo / "python/pyproject.toml").read_text()
