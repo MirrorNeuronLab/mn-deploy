@@ -31,7 +31,10 @@ def prepare(deploy, tag):
     path = snapshot_path(deploy, tag)
     previous = release.website_snapshot()
     if path.exists():
-        if saved_snapshot(path) != previous:
+        saved = saved_snapshot(path)
+        # A snapshot from before a script was added has no entry for it, which
+        # is the same as the website not having the script yet.
+        if any(saved.get(name) != previous.get(name) for name in saved | previous):
             raise RuntimeError("Website installers changed since release preparation.")
     else:
         release.write_json(

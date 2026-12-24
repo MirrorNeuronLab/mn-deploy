@@ -362,18 +362,38 @@ def test_aggregate_installer_publication_resumes_from_the_pushed_tag(tmp_path):
         "MN_PUBLISH_PYTHON": sys.executable,
         "PYTHONDONTWRITEBYTECODE": "1",
     }
-    prepared = subprocess.run(
-        [
-            sys.executable,
-            deploy / "scripts/lib/publish-release-scripts.py",
-            "prepare",
-            tag,
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-    )
+
+    def prepare():
+        return subprocess.run(
+            [
+                sys.executable,
+                deploy / "scripts/lib/publish-release-scripts.py",
+                "prepare",
+                tag,
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+    prepared = prepare()
     assert prepared.returncode == 0, prepared.stderr
+
+    # A snapshot saved before the Windows scripts were added is still valid while
+    # the website is unchanged, but not after another change adds one of them.
+    snapshot = deploy / "dist/aggregate-releases" / tag / "website.json"
+    state = json.loads(snapshot.read_text())
+    for name in scripts[2:]:
+        assert state["previous"].pop(f"public/{name}") is None
+    snapshot.write_text(json.dumps(state))
+    prepared = prepare()
+    assert prepared.returncode == 0, prepared.stderr
+    (website / "public/install.ps1").write_text("concurrent website change\n")
+    commit(website)
+    changed = prepare()
+    assert changed.returncode != 0
+    assert "changed since release preparation" in changed.stderr
+    git(website, "reset", "-q", "--hard", "HEAD^")
 
     def resume():
         return subprocess.run(
