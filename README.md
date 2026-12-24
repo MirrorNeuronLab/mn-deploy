@@ -4,7 +4,7 @@ Installs MirrorNeuron on your machine, removes it, and publishes its releases.
 
 ## Install
 
-On macOS, Linux, or Windows with WSL2:
+On macOS or Linux:
 
 ```bash
 curl -fsSL https://mirrorneuron.io/install.sh | bash
@@ -25,6 +25,32 @@ command. Open a new terminal, then check it:
 ```bash
 mn runtime status
 ```
+
+### Windows
+
+In PowerShell:
+
+```powershell
+irm https://mirrorneuron.io/install.ps1 | iex
+```
+
+[install.ps1](install.ps1) installs the client, [llama.cpp](https://llama.app/docs/installation)
+and the runtime. It turns on WSL2 and installs the Podman CLI with winget when they are
+missing. After turning on WSL2, Windows can need a restart. Then run the same command again.
+
+To install only the client, or to pass another option:
+
+```powershell
+& ([scriptblock]::Create((irm https://mirrorneuron.io/install.ps1))) --no-runtime
+```
+
+The options are `--no-runtime`, `--no-start`, `--no-web-ui`, `--detect-only` and `--help`.
+The runtime does not use the Windows llama.cpp yet. See
+[Windows](docs/installation-roles.md#windows) for the details.
+
+> [!NOTE]
+> Windows needs a client release newer than `v2.0.3`. Until then, the installer stops with a
+> message.
 
 ### Choose what to install
 
@@ -96,6 +122,7 @@ Run the same install command again to upgrade or repair. Jobs and data stay in p
 | `./install_dev.sh --clear-models`      | Managed model downloads only                                          |
 | `./scripts/dev/clear-runtime-redis.sh` | All runtime Redis state, or one database with `--db`                  |
 | `./uninstall.sh`                       | The installation, its containers and its volumes                      |
+| `uninstall.ps1`                        | The same on Windows; keeps WSL, Podman and llama.cpp                  |
 
 To start fresh with the desktop app too, close OtterDesk, finish the reset, then launch
 OtterDesk with `--reset`.

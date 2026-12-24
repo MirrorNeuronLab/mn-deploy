@@ -29,6 +29,11 @@ its independent pins. These source changes do not publish any artifact.
 | Python toolchain                      | Python `3.12`                | Reuses a suitable interpreter; otherwise provisions private Python through uv. uv is downloaded only if needed                           |
 | Container engine                      | Podman                       | Installs the CLI if missing. On macOS, initializes/downloads a machine image if needed; Linux uses its native engine/socket              |
 
+On Windows, `install.ps1` downloads the same client components, the Windows build of
+Wasmtime `51.0.0` with its own pinned checksum, and Podman through winget. It then runs
+llama.cpp's installer from `llama.app`, which chooses its own version and publishes no
+checksum. The table applies to the runtime inside Podman's WSL2 machine.
+
 The SDK and third-party wheels are resolved and cached before the installed
 runtime is stopped. Installation then uses that wheelhouse without another pip
 index request and runs `pip check`. Existing owned host services stop before

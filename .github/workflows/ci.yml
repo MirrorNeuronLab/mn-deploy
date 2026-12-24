@@ -46,3 +46,26 @@ jobs:
             echo "==> $script"
             bash "$script"
           done
+
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows ships version 5.1. Version 7 is the one people add themselves.
+        shell: [powershell, pwsh]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Test in Windows PowerShell
+        if: matrix.shell == 'powershell'
+        shell: powershell
+        run: ./tests/windows/run.ps1
+
+      - name: Test in PowerShell 7
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: ./tests/windows/run.ps1

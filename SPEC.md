@@ -69,6 +69,8 @@ This specification applies only to deployment assets in this repository.
 - `scripts/prepare_dev.sh` prepares the native build tools with `protoc`, Rust with rustfmt, Clippy and `cargo-llvm-cov`, uv/Python, Node.js/npm, OpenJDK on macOS, and invokes the WASI and Podman preparation helper for a source installation.
 - `scripts/dev/prepare-dev-toolchain.sh` prepares Podman, the source-build WASI toolchain and the pinned Rust toolchain of Membrane's components. Its stdout is the SDK directory. `--wasi-only` prepares the toolchain for client builds. `--wasi-path` checks existing tools read-only and prints the SDK directory.
 - `uninstall.sh`: remove installed MirrorNeuron components and selected state.
+- `install.ps1` installs the Windows client and runs `install.sh` inside Podman's WSL2 machine.
+- `uninstall.ps1` removes both, and keeps WSL, Podman, its machine and llama.cpp.
 - `MN_HOME/bin/mn-runtime`: start, stop, and inspect installed services.
 - `scripts/dev/prepare-test-cluster.sh` can override a runtime endpoint for cluster tests.
 - `scripts/save_install_support.sh`: snapshot release support under a version.
@@ -111,6 +113,23 @@ without preparing paths, downloading assets, or changing runtime state.
 `runtime_ready` is true only when the installed `mn-runtime status` command
 succeeds. If an installation is present but Podman cannot be queried, `status`
 is `podman_not_running` and `running` is JSON `null`.
+
+## Windows
+
+`install.ps1` and `uninstall.ps1` run in Windows PowerShell 5.1 and PowerShell 7, from a file
+or through `irm | iex`. They stay ASCII and never call `exit`, which would close the caller's
+terminal. Each step checks for its result first, so a rerun continues after a failure or a
+restart. Windows is never restarted automatically.
+
+The client versions have one source: the pins in the `install.sh` that the installer
+downloads. The machine runs those same bytes, checked by SHA-256. `mn-client-support` carries
+the Windows launcher and prints it with `--print-windows-launcher`. A release without it stops
+the installation.
+
+The launcher reads the machine's name from `MN_HOME\podman-machine` and runs `mn runtime`
+there. It alone reads the runtime credential, and only to save the connection. llama.cpp comes
+from its own installer in a separate process, and its failure is a warning. The runtime does
+not use it.
 
 ## Install Modes
 
@@ -292,7 +311,8 @@ version; URL downloads honor those respective pins. Full binary installs use
 the component/support pins embedded in the installer script, while client-only
 `--version` selects client artifacts. Historical installer scripts retain their
 own support and inventory pins.
-`--publish-scripts` copies the finalized installer and uninstaller to
+`--publish-scripts` copies the finalized `install.sh`, `uninstall.sh`, `install.ps1` and
+`uninstall.ps1` to
 `/Users/homer/Projects/mn-website/public` and commits and pushes them to
 `origin/main`. `--remove-old-versions` requires that flag. Cleanup starts after
 all selected releases are verified and both pushes succeed. Its scope is the

@@ -1,0 +1,138 @@
+# Unit tests for install.ps1 and uninstall.ps1. Run them with run.ps1.
+BeforeAll {
+    $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+
+    # Load the functions without running the installer.
+    function Read-Function([string]$Path) {
+        $tokens = $null
+        $errors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+        if ($errors) { throw ($errors | Out-String) }
+        $found = $ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)
+        return ($found | ForEach-Object { $_.Extent.Text }) -join "`n"
+    }
+    . ([scriptblock]::Create((Read-Function (Join-Path $root 'install.ps1'))))
+
+    $MinimumWsl = [version]'2.5.1'
+    $PodmanPackage = 'RedHat.Podman'
+    $InstallCommand = 'install'
+    Mock Write-Host { }
+}
+
+Describe 'uninstall.ps1' {
+    It 'parses' {
+        { Read-Function (Join-Path $root 'uninstall.ps1') } | Should -Not -Throw
+    }
+}
+
+Describe 'Options' {
+    It 'accepts the spelling of install.sh: <Argument>' -TestCases @(
+        @{ Argument = '--no-runtime'; Name = 'NoRuntime' }
+        @{ Argument = '--no-start'; Name = 'NoStart' }
+        @{ Argument = '--no-web-ui'; Name = 'NoWebUI' }
+        @{ Argument = '--detect-only'; Name = 'DetectOnly' }
+        @{ Argument = '--help'; Name = 'Help' }
+    ) {
+        $options = @{}
+        Read-Option $options @($Argument)
+        $options[$Name] | Should -BeTrue
+    }
+
+    It 'rejects an unknown option' {
+        { Read-Option @{} @('--nope') } | Should -Throw '*Unknown option: --nope*'
+    }
+
+    It 'binds every spelling when run as a script block' {
+        $script = [IO.File]::ReadAllText((Join-Path $root 'install.ps1'))
+        { & ([scriptblock]::Create($script)) --help } | Should -Not -Throw
+        { & ([scriptblock]::Create($script)) -Help } | Should -Not -Throw
+        { & ([scriptblock]::Create($script)) --nope } | Should -Throw '*Unknown option*'
+    }
+}
+
+Describe 'Release pins' {
+    It 'reads <_> from install.sh' -ForEach 'MN_DEFAULT_CLIENT_VERSION', 'MN_DEFAULT_CLI_VERSION', 'MN_DEFAULT_API_VERSION' {
+        $text = [IO.File]::ReadAllText((Join-Path $root 'install.sh'))
+        Get-InstallerPin $text $_ | Should -Match '^v\d+\.\d+\.\d+$'
+    }
+}
+
+Describe 'WSL2' {
+    BeforeEach {
+        Mock Enable-Wsl { }
+        $script:updates = 0
+        function wsl.exe { $script:updates++ }
+    }
+
+    It 'is <State> for WSL <Version>, platform on: <Platform>' -TestCases @(
+        @{ Version = '2.6.0'; Platform = $true; State = 'ready' }
+        @{ Version = '2.5.1'; Platform = $true; State = 'ready' }
+        @{ Version = '2.4.9'; Platform = $true; State = 'outdated' }
+        @{ Version = '2.6.0'; Platform = $false; State = 'missing' }
+        @{ Version = $null; Platform = $true; State = 'missing' }
+    ) {
+        Mock Get-WslVersion { if ($Version) { [version]$Version } }
+        Mock Test-VirtualMachinePlatform { $Platform }
+        Get-WslState | Should -Be $State
+    }
+
+    It 'changes nothing when it is ready' {
+        Mock Get-WslState { 'ready' }
+        Initialize-Wsl | Should -BeTrue
+        Should -Invoke Enable-Wsl -Times 0 -Exactly
+        $script:updates | Should -Be 0
+    }
+
+    It 'asks for a restart when turning it on is not enough' {
+        Mock Get-WslState { 'missing' }
+        Initialize-Wsl | Should -BeFalse
+        Should -Invoke Enable-Wsl -Times 1 -Exactly
+    }
+
+    It 'continues without a restart when Windows needs none' {
+        $script:states = 'missing', 'ready'
+        Mock Get-WslState { $script:states[0]; $script:states = @($script:states | Select-Object -Skip 1) }
+        Initialize-Wsl | Should -BeTrue
+        Should -Invoke Enable-Wsl -Times 1 -Exactly
+    }
+
+    It 'updates an old release without turning anything on' {
+        $script:states = 'outdated', 'ready'
+        Mock Get-WslState { $script:states[0]; $script:states = @($script:states | Select-Object -Skip 1) }
+        Initialize-Wsl | Should -BeTrue
+        Should -Invoke Enable-Wsl -Times 0 -Exactly
+        $script:updates | Should -Be 1
+    }
+}
+
+Describe 'Podman' {
+    BeforeEach {
+        Mock Update-SessionPath { }
+        $script:winget = @()
+        function winget.exe { $script:winget += , $args; $global:LASTEXITCODE = 0 }
+    }
+
+    It 'keeps an existing installation' {
+        Mock Get-Podman { 'C:\podman.exe' }
+        Install-Podman | Should -Be 'C:\podman.exe'
+        $script:winget.Count | Should -Be 0
+    }
+
+    It 'installs the CLI package with winget' {
+        $script:paths = $null, 'C:\podman.exe'
+        Mock Get-Podman { $script:paths[0]; $script:paths = @($script:paths | Select-Object -Skip 1) }
+        Install-Podman | Should -Be 'C:\podman.exe'
+        ($script:winget[0] -join ' ') | Should -BeLike 'install -e --id RedHat.Podman *'
+    }
+
+    It 'explains a failed installation' {
+        Mock Get-Podman { }
+        { Install-Podman } | Should -Throw '*winget did not install Podman*'
+    }
+
+    It 'explains a missing winget' {
+        Mock Get-Podman { }
+        Mock Get-Command { } -ParameterFilter { $Name -eq 'winget.exe' }
+        { Install-Podman } | Should -Throw '*winget is missing*'
+    }
+}

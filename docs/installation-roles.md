@@ -29,6 +29,41 @@ waits for authenticated runtime readiness before starting its surface. It create
 an automatic local connection if no profile exists. A client starts no services;
 `mn-api` is an optional foreground process.
 
+## Windows
+
+`install.ps1` installs a client on Windows and a full installation inside Podman's WSL2
+machine. With `--no-runtime`, it installs only the client.
+
+| Where                 | What runs there                                                     |
+| --------------------- | ------------------------------------------------------------------- |
+| Windows               | `mn` and client support on Wasmtime, the Podman CLI, llama.cpp      |
+| Podman's WSL2 machine | The unmodified `install.sh --yes`: Core, SDK, Redis, API and Web UI |
+
+It installs each missing part in this order:
+
+1. **WSL2 2.5.1 or later.** One administrator prompt runs `wsl --update` and
+   `wsl --install --no-distribution`. If Windows must restart, the installer stops. Run it
+   again after the restart.
+2. **The Podman CLI**, with `winget install -e --id RedHat.Podman`.
+3. **A Podman machine.** An existing WSL machine is reused and never replaced.
+4. **The client**, in `%USERPROFILE%\.mn`. Its versions come from the pins in `install.sh`.
+5. **llama.cpp**, with its own installer, so that it runs on Windows and can use the GPU. If
+   this step fails, the installation continues.
+6. **The runtime**, in the machine's `~/.mn`.
+
+`mn runtime` commands run inside the machine. `mn runtime start` also starts the machine and
+saves the connection. The runtime does not start with Windows, so run it after a restart.
+
+Limits:
+
+- The runtime does not use the Windows llama.cpp. It looks for a GPU and starts model servers
+  inside the machine.
+- Blueprints in a local Windows folder are not supported. Use catalog blueprints.
+- `--runtime-only` and `--catalog` are not available.
+
+`uninstall.ps1` removes the runtime from the machine, then the client. It keeps WSL, Podman,
+its machine and llama.cpp, because other programs may use them.
+
 ## Connect
 
 ```bash

@@ -25,7 +25,7 @@ LIB = SCRIPTS / "lib"
 WEBSITE = Path(
     os.environ.get("MN_WEBSITE_DIR", SCRIPTS.parent.parent.parent / "mn-website")
 )
-INSTALL_SCRIPTS = ("install.sh", "uninstall.sh")
+INSTALL_SCRIPTS = ("install.sh", "uninstall.sh", "install.ps1", "uninstall.ps1")
 DOCKER_PACKAGES = {
     "core": "mirror-neuron-core",
     "membrane": "membrane-context-engine",
@@ -1430,7 +1430,8 @@ def publish_scripts(deploy, commit, previous, support):
         current = file_hash(target)
         data, mode = released_script(deploy, commit, name)
         digest = hashlib.sha256(data).hexdigest()
-        if current not in (previous[relative], digest):
+        # A snapshot from before a script was added has no entry for it.
+        if current not in (previous.get(relative), digest):
             raise RuntimeError(
                 f"{target} changed during publishing. Reconcile it and rerun."
             )
@@ -1605,13 +1606,14 @@ def complete_release(args, workspace, pending, state):
     check_release_repo(deploy)
     if args.publish_scripts:
         check_release_repo(WEBSITE)
-        if "client_entry_blob" not in state["website"] and (
-            git(deploy, "status", "--porcelain", "--", "uninstall.sh")
-            or file_hash(deploy / "uninstall.sh") != state["uninstaller"]
-        ):
-            raise RuntimeError(
-                "uninstall.sh changed during publishing. Reconcile it and rerun."
-            )
+        for name, digest in state["website_sources"].items():
+            if (
+                git(deploy, "status", "--porcelain", "--", name)
+                or file_hash(deploy / name) != digest
+            ):
+                raise RuntimeError(
+                    f"{name} changed during publishing. Reconcile it and rerun."
+                )
     finish(workspace, planned, state["previous_projects"])
     commit = commit_and_push(
         deploy, list(deploy_changes(planned)), f"Update component support to {support}"
@@ -1654,7 +1656,7 @@ def main():
     parser.add_argument(
         "--publish-scripts",
         action="store_true",
-        help=f"With --apply, copy install.sh and uninstall.sh to {WEBSITE}/public, then commit and push them.",
+        help=f"With --apply, copy {', '.join(INSTALL_SCRIPTS)} to {WEBSITE}/public, then commit and push them.",
     )
     parser.add_argument(
         "--publish-clients-to-ios",
@@ -1840,13 +1842,17 @@ def update(args, workspace, cache):
     deploy = workspace / "mn-deploy"
     deploy_paths = list(deploy_changes(planned))
     website = website_snapshot(planned) if args.publish_scripts else None
-    uninstaller = None
+    website_sources = {}
     if website is not None and "client_entry_blob" not in website:
-        deploy_paths.append("uninstall.sh")
-        source = deploy / "uninstall.sh"
-        if not source.is_file() or source.is_symlink():
-            raise RuntimeError(f"Expected a regular uninstaller at {source}.")
-        uninstaller = file_hash(source)
+        # The release itself updates install.sh, and deploy_changes covers it.
+        for name in INSTALL_SCRIPTS:
+            if name == "install.sh":
+                continue
+            source = deploy / name
+            if not source.is_file() or source.is_symlink():
+                raise RuntimeError(f"Expected a regular script at {source}.")
+            website_sources[name] = file_hash(source)
+        deploy_paths.extend(website_sources)
     check_release_repo(deploy, *deploy_paths)
     deploy_head = git(deploy, "rev-parse", "HEAD")
     required = ["PYTHON"] if planned["packages"] else []
@@ -1955,7 +1961,7 @@ def update(args, workspace, cache):
             path: (workspace / path).read_text() for path in planned["metadata"]
         },
         website=website,
-        uninstaller=uninstaller,
+        website_sources=website_sources,
         old_images=old_images,
     )
     write_json(pending, state)

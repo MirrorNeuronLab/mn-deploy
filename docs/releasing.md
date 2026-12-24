@@ -62,7 +62,8 @@ template. It creates a new immutable support snapshot and advances
 generated `mn-deploy` files and pushes `origin/main`. Commit the generated static
 Python version changes in their source repositories separately.
 
-`--publish-scripts` then copies `install.sh` and `uninstall.sh` to
+`--publish-scripts` then copies `install.sh`, `uninstall.sh` and the Windows scripts
+`install.ps1` and `uninstall.ps1` to
 `/Users/homer/Projects/mn-website/public` and commits and pushes them to
 `origin/main`. Both publishing checkouts must be on `main` with an `origin`
 remote and clean release files before the apply starts.
@@ -101,8 +102,8 @@ copy the three checksum-verified GAR client Wasms into the sibling iOS app's
 resume phase.
 
 Run `./scripts/release.sh all --apply --publish-scripts` to also publish the
-tagged `install.sh` and `uninstall.sh` to the public website after the full
-release completes. Keep the website checkout's installer files clean before
+tagged `install.sh`, `uninstall.sh`, `install.ps1` and `uninstall.ps1` to the public
+website after the full release completes. Keep the website checkout's installer files clean before
 starting the release. Website publication has its own `publish-scripts` resume
 phase.
 

@@ -13,6 +13,8 @@ installation or cleanup.
 ## Repository Map
 
 - `install.sh`: standalone end-user installer for released artifacts.
+- `install.ps1`, `uninstall.ps1`: Windows. The runtime part runs `install.sh` inside
+  Podman's WSL2 machine. Run `tests/windows/run.ps1` on Windows after a change.
 - `install_dev.sh`: local and GitHub source installations.
 - `scripts/dev/prepare-dev-toolchain.sh`: developer WASI toolchain setup.
 - `uninstall.sh`: runtime and installed-component removal.

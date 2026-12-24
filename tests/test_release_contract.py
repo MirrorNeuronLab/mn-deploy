@@ -328,7 +328,7 @@ def commit(repo):
 def test_aggregate_installer_publication_resumes_from_the_pushed_tag(tmp_path):
     deploy = repository(tmp_path, "mn-deploy")
     website = repository(tmp_path, "mn-website")
-    scripts = ("install.sh", "uninstall.sh")
+    scripts = ("install.sh", "uninstall.sh", "install.ps1", "uninstall.ps1")
     for name in scripts:
         (deploy / name).write_text(f"released {name}\n")
         (deploy / name).chmod(0o755)
@@ -342,7 +342,8 @@ def test_aggregate_installer_publication_resumes_from_the_pushed_tag(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(SCRIPTS / name, target)
     (website / "public").mkdir()
-    for name in scripts:
+    # The website does not have the Windows scripts before their first release.
+    for name in scripts[:2]:
         (website / "public" / name).write_text(f"old {name}\n")
     remotes = {}
     for repo in (deploy, website):

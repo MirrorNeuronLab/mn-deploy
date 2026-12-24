@@ -136,6 +136,8 @@ def workspace(tmp_path):
     (deploy / "install.sh").write_text(source)
     (deploy / "uninstall.sh").write_text("#!/bin/bash\n# Updated uninstaller\n")
     (deploy / "uninstall.sh").chmod(0o755)
+    for name in ("install.ps1", "uninstall.ps1"):
+        (deploy / name).write_text(f"# Updated {name}\n")
     (deploy / "docker-compose.yml").write_text(
         "MN_WEB_UI_PACKAGE_VERSION: ${MN_WEB_UI_PACKAGE_VERSION:-1.3.60}\n"
     )
@@ -1040,6 +1042,39 @@ def test_shared_support_changes_create_a_new_wasm_version_for_all_clients(worksp
     change(workspace, "mn-cli")
     update = repair.plan(workspace, {"clients"})
     assert [c["version"] for c in update["components"]] == ["v1.0.1"]
+
+
+@pytest.mark.parametrize("name", ["uninstall.sh", "install.ps1", "uninstall.ps1"])
+def test_an_edited_installer_script_stops_publishing(workspace, monkeypatch, name):
+    change(workspace, "mn-api")
+    deploy = workspace / "mn-deploy"
+    website = workspace / "mn-website"
+    (website / "public").mkdir(parents=True)
+    git(website, "init", "--initial-branch=main", "-q")
+    git(website, "config", "user.email", "test@example.invalid")
+    git(website, "config", "user.name", "Test")
+    (website / "public/install.sh").write_text("previous\n")
+    commit(website)
+    add_remote(deploy)
+    add_remote(website)
+    monkeypatch.setattr(repair, "WEBSITE", website)
+    released = repair.file_hash(deploy / name)
+    (deploy / name).write_text("local edit\n")
+
+    # Before anything is published.
+    argv = ["release-changed-components.py", "--apply", "--publish-scripts"]
+    argv += ["--only", "python", "--workspace-root", str(workspace)]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(RuntimeError, match="Commit or stash local changes"):
+        repair.main()
+
+    # While the components were being published.
+    commit(deploy)
+    state = {"plan": {"support": "v1.0.0"}, "website_sources": {name: released}}
+    args = argparse.Namespace(publish_scripts=True)
+    with pytest.raises(RuntimeError, match=f"{name} changed during publishing"):
+        repair.complete_release(args, workspace, None, state)
+    assert (website / "public/install.sh").read_text() == "previous\n"
 
 
 def test_client_release_updates_only_the_versioned_website_installer(

@@ -52,7 +52,8 @@ Options:
       --auto             Choose the next patch if source changed (default).
       --plan             Preview without writes or publishing (default).
       --apply            Publish the release.
-      --publish-scripts  Publish install.sh and uninstall.sh to the public website after release (requires --apply).
+      --publish-scripts  Publish install.sh, uninstall.sh, install.ps1 and uninstall.ps1 to the public website
+                         after release (requires --apply).
       --publish-clients-to-ios  Copy the three released client Wasms into the local iOS app (requires --apply).
       --resume-from PHASE  Resume a prepared release; requires -v and --apply.
   -h, --help             Show this help.

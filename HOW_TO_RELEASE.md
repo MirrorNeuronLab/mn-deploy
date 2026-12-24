@@ -54,7 +54,8 @@ The command:
 5. atomically pushes each repository's prepared `main` and source tag only after
    GAR verification succeeds;
 6. updates named blueprint dependency pins and records the release; and
-7. with `--publish-scripts`, copies the tagged installer and uninstaller to
+7. with `--publish-scripts`, copies the tagged installers and uninstallers, including the
+   Windows `.ps1` scripts, to
    `mn-website/public` and commits and pushes the website's `main` branch.
 
 With `--publish-clients-to-ios`, either release command copies the published
