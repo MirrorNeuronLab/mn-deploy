@@ -109,6 +109,10 @@ build_release() {
       apt-get update -qq
       apt-get install -y -qq gcc-x86-64-linux-gnu g++-x86-64-linux-gnu libc6-dev-amd64-cross >/dev/null
       rustup target add x86_64-unknown-linux-gnu >/dev/null
+      # DuckDB compiles C++ files that need over 1 GB each, so allow one job per 2 GB.
+      CARGO_BUILD_JOBS=$(awk -v cpus="$(nproc)" "/^MemAvailable:/ {
+        n = int(\$2 / 2097152); if (n < 1) n = 1; if (n > cpus) n = cpus; print n }" /proc/meminfo)
+      export CARGO_BUILD_JOBS
       for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
         cargo build --locked --release --target "$target" -p mn-sdk-cli -p mn-sdk-runtime --bins
         for command in mn-sdk mn-runtime mn-native-sdk-grpc; do
