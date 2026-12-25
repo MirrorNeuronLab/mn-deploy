@@ -295,3 +295,16 @@ requires separate approval.
 - install.sh downloads `mn-web-ui-server` only from GAR (no GitHub Releases
   fallback), and a GAR file that fails its checksum now stops the install
   instead of falling back to another source.
+
+## v2.0.8 -- 2026-12-24
+
+- GAR generic: mn-cli, mn-api and mn-client-support Wasm components and the
+  mn-web-ui-server proxy at v2.0.8; mn-motifs and mn-skills-wasm at v2.0.8;
+  mn-sdk native binaries at the mn-sdk version in install.sh.
+- GAR npm: mirrorneuron-web-ui@2.0.8 in mirrorneuron-npm.
+- GAR Python: all packages in package-index/python-packages.toml.
+- GAR generic: signed, notarized mirrorneuron-pc-use for macOS arm64 and x86_64;
+  immutable native-source versions in mirrorneuron-binaries/mn-computer-use.
+- GAR Docker: mirror-neuron-core and membrane-context-engine each published
+  v2.0.8, 2.0.8, and latest (pointing to this release at confirmation).
+- GitHub tag: v2.0.8 across the release repositories.
