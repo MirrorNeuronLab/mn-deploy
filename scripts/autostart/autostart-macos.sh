@@ -18,14 +18,14 @@ fail() {
 [ "$(uname -s)" = Darwin ] || fail 'This script is for macOS.'
 
 case "${1:-}" in
-  '') ;;
-  --remove)
-    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || :
-    rm -f "$plist" "$starter"
-    echo 'Autostart removed. A running runtime is left running.'
-    exit 0
-    ;;
-  *) fail 'Usage: autostart-macos.sh [--remove]' ;;
+'') ;;
+--remove)
+  launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || :
+  rm -f "$plist" "$starter"
+  echo 'Autostart removed. A running runtime is left running.'
+  exit 0
+  ;;
+*) fail 'Usage: autostart-macos.sh [--remove]' ;;
 esac
 
 [ -x "$home/bin/mn-runtime" ] || fail "No runtime is installed in $home."

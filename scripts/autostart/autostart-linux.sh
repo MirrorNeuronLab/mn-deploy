@@ -17,15 +17,15 @@ fail() {
 [ -x "$home/bin/mn-runtime" ] || fail "No runtime is installed in $home."
 
 case "${1:-}" in
-  '')
-    systemctl --user enable --now podman.socket
-    # Also turns on lingering, so the service starts without a login.
-    MN_HOME=$home "$home/bin/mn-runtime" boot-service --start
-    echo 'Autostart enabled. Check it with: systemctl --user status "mirror-neuron-runtime-*"'
-    ;;
-  --remove)
-    MN_HOME=$home "$home/bin/mn-runtime" boot-service --remove
-    echo 'Autostart removed, and the runtime is stopped.'
-    ;;
-  *) fail 'Usage: autostart-linux.sh [--remove]' ;;
+'')
+  systemctl --user enable --now podman.socket
+  # Also turns on lingering, so the service starts without a login.
+  MN_HOME=$home "$home/bin/mn-runtime" boot-service --start
+  echo 'Autostart enabled. Check it with: systemctl --user status "mirror-neuron-runtime-*"'
+  ;;
+--remove)
+  MN_HOME=$home "$home/bin/mn-runtime" boot-service --remove
+  echo 'Autostart removed, and the runtime is stopped.'
+  ;;
+*) fail 'Usage: autostart-linux.sh [--remove]' ;;
 esac
