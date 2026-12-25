@@ -1,7 +1,9 @@
 """Checks of the Windows installer that need no PowerShell. See tests/windows too."""
 
 from pathlib import Path
+import os
 import re
+import subprocess
 
 import pytest
 
@@ -52,6 +54,28 @@ def test_setup_uses_the_documented_commands():
     ):
         assert command in INSTALL
     assert "Podman Desktop" not in INSTALL
+
+
+@pytest.mark.parametrize("mode, repaired", [(0o755, False), (0o555, True)])
+def test_runtime_can_add_its_service_to_the_podman_machine(tmp_path, mode, repaired):
+    # Podman creates this folder as root in its WSL2 machine.
+    start = INSTALL.index("$prepare = ")
+    block = INSTALL[start : INSTALL.index("if ((Invoke-Machine", start)]
+    lines = [line for line in block.splitlines() if not line.strip().startswith("#")]
+    command = "".join(re.findall(r"'(.*)'", "\n".join(lines)))
+    assert '"' not in command
+    units = tmp_path / ".config/systemd/user"
+    units.mkdir(parents=True)
+    units.chmod(mode)
+    sudo = tmp_path / "bin/sudo"
+    sudo.parent.mkdir()
+    sudo.write_text('#!/bin/sh\necho "$@" >> "$HOME/sudo.log"\n')
+    sudo.chmod(0o755)
+    environment = {"HOME": str(tmp_path), "PATH": f"{sudo.parent}:{os.environ['PATH']}"}
+    subprocess.run(["bash", "-c", command], env=environment, check=True)
+    log = tmp_path / "sudo.log"
+    calls = log.read_text() if log.exists() else ""
+    assert (f"chown -R {os.getuid()}:{os.getgid()} {units.parent}" in calls) == repaired
 
 
 def test_client_mode_skips_the_runtime_setup():

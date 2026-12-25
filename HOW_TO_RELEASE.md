@@ -157,6 +157,24 @@ generic packages, including all native platforms and every skill in the manifest
 Original generic build bytes stay under `dist/generic-releases/` until publication
 finishes, so a partial upload can resume without rebuilding different bytes.
 
+### Kept builds
+
+Releases keep compiled third-party packages, so later releases skip that work. The
+project's own crates are always compiled again. Kept builds are in:
+
+- `dist/build-cache/`: macOS builds and the runtime checks.
+- The Podman volume `mn-release-build`: Linux builds of the SDK and web UI server.
+- Podman cache mounts and image layers: the Membrane and Core images.
+
+A Rust upgrade starts new folders and removes the old ones. `podman image prune --all`
+removes the Core layers, and the next release builds them again. To reclaim disk space
+or force a full build when no release is running:
+
+```bash
+rm -rf dist/build-cache
+podman volume rm mn-release-build
+```
+
 ## Tags and GitHub workflows
 
 Pushing the source tags can still trigger existing GitHub workflows. Those

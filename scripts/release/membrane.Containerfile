@@ -23,16 +23,23 @@ RUN case "$TARGETARCH" in \
     && rustup target add "$triple"
 
 # Cargo resolves the whole workspace, so every member's sources are copied;
-# only the engine is built.
+# only the engine is built. Cache mounts keep downloads and compiled dependencies
+# between releases. Cargo trusts file dates, so touch makes it rebuild our crates.
+# Each target has its own folder: the linker settings differ, and in a shared one
+# every build would invalidate the other.
 COPY membrane ./
 
-RUN read -r triple package gnu < /tmp/target \
+RUN --mount=type=cache,id=mn-membrane-registry,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=mn-membrane-build-rust-1.91,target=/cache/target \
+    find . -type f -exec touch {} + \
+    && read -r triple package gnu < /tmp/target \
     && key=$(echo "$triple" | tr '-' '_') \
     && upper=$(echo "$key" | tr '[:lower:]' '[:upper:]') \
     && export "CC_$key=$gnu-gcc" "CXX_$key=$gnu-g++" "AR_$key=$gnu-ar" "CARGO_TARGET_${upper}_LINKER=$gnu-gcc" \
+    && export "CARGO_TARGET_DIR=/cache/target/$triple" \
     && CARGO_BUILD_JOBS=2 cargo build --release --locked -p membrane-engine --bin mn-context-engine --target "$triple" \
     && mkdir -p target/release \
-    && cp "target/$triple/release/mn-context-engine" target/release/
+    && cp "$CARGO_TARGET_DIR/$triple/release/mn-context-engine" target/release/
 
 # The engine is one static-TLS (rustls + bundled roots) binary: no Python,
 # interpreter or package manager is needed at runtime.

@@ -53,7 +53,17 @@ fi
 "$VALIDATION_PYTHON" "$DEPLOY_DIR/scripts/lib/python-package-index.py" \
   "$release_index" "$WORKSPACE_ROOT" 0.0.0 --verify-worktree --verify-dependencies
 
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$VALIDATION_HOME/target}"
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$(release_build_cache check-runtime)}"
+export CARGO_TARGET_DIR
+for component in mn-client-support mn-cli mn-api mn-sdk/rust; do
+  crates=$(local_crate_options "$WORKSPACE_ROOT/$component")
+  # shellcheck disable=SC2086 # crates is a list of options.
+  cargo clean --locked --manifest-path "$WORKSPACE_ROOT/$component/Cargo.toml" $crates
+  [ "$component" = mn-sdk/rust ] && continue
+  # shellcheck disable=SC2086
+  cargo clean --locked --release --target wasm32-wasip2 \
+    --manifest-path "$WORKSPACE_ROOT/$component/Cargo.toml" $crates
+done
 for component in mn-client-support mn-cli mn-api; do
   cargo test --locked --manifest-path "$WORKSPACE_ROOT/$component/Cargo.toml"
   cargo build --locked --manifest-path "$WORKSPACE_ROOT/$component/Cargo.toml" --bins
@@ -91,5 +101,5 @@ if [ "$live" = Y ]; then
     tests/integration/live/test_split_runtime_acceptance.py \
     tests/integration/live/test_node_lifecycle.py)
 else
-  printf 'Offline gate passed. Release also requires --two-runtimes (Docker, cached Redis image, Elixir).\n'
+  printf 'Offline gate passed. Release also requires --two-runtimes (Podman and Elixir).\n'
 fi

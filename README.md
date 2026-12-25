@@ -49,8 +49,8 @@ The runtime does not use the Windows llama.cpp yet. See
 [Windows](docs/installation-roles.md#windows) for the details.
 
 > [!NOTE]
-> Windows needs a client release newer than `v2.0.3`. Until then, the installer stops with a
-> message.
+> Windows needs a release newer than `v2.0.8`. With `v2.0.8`, the installer stops with
+> `MN_CONFIG_INVALID`.
 
 ### Choose what to install
 

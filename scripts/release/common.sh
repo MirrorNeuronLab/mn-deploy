@@ -59,6 +59,37 @@ release_python() {
   printf '%s\n' "$interpreter"
 }
 
+# Print the build folder that NAME keeps between releases. Each Rust version has
+# its own folder, and folders of other versions are removed.
+release_build_cache() {
+  local root version path
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/dist/build-cache/${1:?}" || return 1
+  version="$(rustc --version | awk '{print $2}')"
+  if [ -z "$version" ]; then
+    printf 'error: could not read the Rust version.\n' >&2
+    return 1
+  fi
+  # Cargo creates the version folder: it will not clean one made by another tool.
+  mkdir -p "$root"
+  for path in "$root"/*; do
+    [ "$path" = "$root/$version" ] || rm -rf "$path"
+  done
+  printf '%s\n' "$root/$version"
+}
+
+# Print the -p options that select every crate in a Cargo.lock without a source.
+# Cargo trusts file dates, so a kept build folder could return an old build of our
+# own code. Run cargo clean with these options before each release build: only
+# packages that Cargo.lock pins are then reused.
+local_crate_options() {
+  awk '
+    function finish() { if (name != "" && !pinned) print "-p " name }
+    /^\[\[package\]\]/ { finish(); name = ""; pinned = 0 }
+    /^name = / { gsub(/"/, "", $3); name = $3 }
+    /^source = / { pinned = 1 }
+    END { finish() }' "$1/Cargo.lock"
+}
+
 sha256_file() {
   if command_exists sha256sum; then
     sha256sum "$@"

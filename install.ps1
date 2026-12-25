@@ -512,7 +512,9 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
         # install.sh expects these tools, and Podman's Linux image may leave some out.
         $prepare = 'missing=; for pair in curl:curl tar:tar xz:xz awk:gawk find:findutils ps:procps-ng; do ' +
         'command -v ${pair%%:*} >/dev/null 2>&1 || missing=$missing\ ${pair#*:}; done; ' +
-        '[ -z ${missing:+x} ] || sudo -n dnf -y install $missing'
+        '[ -z ${missing:+x} ] || sudo -n dnf -y install $missing || exit; ' +
+        # Podman creates this folder as root, and the runtime adds its startup service there.
+        'units=~/.config/systemd; [ ! -e $units ] || [ -w $units/user ] || sudo -n chown -R $(id -u):$(id -g) $units'
         if ((Invoke-Machine $Podman $Machine $prepare) -ne 0) {
             Stop-Install 'Could not prepare the Podman machine.' 'Resolve the error above, then rerun the installer.'
         }

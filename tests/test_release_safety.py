@@ -296,6 +296,8 @@ def test_gate_checks_a_candidate_index_before_source_builds(sdk_workspace, tmp_p
         target = deploy / "scripts" / source.relative_to(SCRIPTS)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
+    (root / "mn-client-support").mkdir()
+    (root / "mn-client-support/Cargo.lock").touch()
     tools = tmp_path / "tools"
     tools.mkdir()
     cargo = tools / "cargo"
@@ -323,6 +325,71 @@ def test_gate_checks_a_candidate_index_before_source_builds(sdk_workspace, tmp_p
         frozen.returncode == 1
         and "Source changed after version preparation" in frozen.stderr
     )
+
+
+def test_kept_build_folder_rebuilds_local_crates_and_drops_old_rust_versions(
+    tmp_path,
+):
+    release = tmp_path / "mn-deploy/scripts/release"
+    release.mkdir(parents=True)
+    shutil.copyfile(SCRIPTS / "release/common.sh", release / "common.sh")
+    old_version = tmp_path / "mn-deploy/dist/build-cache/example/0.0.1/debug"
+    old_version.mkdir(parents=True)
+    crate = tmp_path / "crate"
+    (crate / "helper/src").mkdir(parents=True)
+    (crate / "src").mkdir()
+    (crate / "Cargo.toml").write_text(
+        '[package]\nname = "example"\nversion = "1.0.0"\nedition = "2021"\n'
+        '[dependencies]\nhelper = { path = "helper" }\n'
+    )
+    (crate / "helper/Cargo.toml").write_text(
+        '[package]\nname = "helper"\nversion = "1.0.0"\nedition = "2021"\n'
+    )
+    (crate / "src/main.rs").write_text('fn main() { println!("{}", helper::TEXT); }\n')
+    source = crate / "helper/src/lib.rs"
+    script = """
+      set -euo pipefail
+      source "$1"
+      cache=$(release_build_cache example)
+      cargo clean --locked --release --target-dir "$cache" $(local_crate_options .)
+      cargo build --quiet --locked --release --offline --target-dir "$cache"
+      "$cache/release/example"
+    """
+
+    def build(text):
+        source.write_text(f'pub const TEXT: &str = "{text}";\n')
+        # An archived checkout can carry dates from before the previous build.
+        os.utime(source, (1, 1))
+        result = subprocess.run(
+            ["bash", "-c", script, "bash", str(release / "common.sh")],
+            cwd=crate,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
+        return result.stdout.strip()
+
+    source.touch()
+    subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=crate, check=True)
+    assert build("first") == "first"
+    assert build("second") == "second"
+    assert not old_version.exists()
+
+
+def test_local_crate_options_exclude_pinned_packages(tmp_path):
+    (tmp_path / "Cargo.lock").write_text(
+        '[[package]]\nname = "ours"\nversion = "1.0.0"\ndependencies = [\n "theirs",\n]\n\n'
+        '[[package]]\nname = "theirs"\nversion = "1.0.0"\nsource = "registry+https://example.test"\n\n'
+        '[[package]]\nname = "also-ours"\nversion = "1.0.0"\n'
+    )
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1"; local_crate_options "$2"', "bash"]
+        + [str(SCRIPTS / "release/common.sh"), str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.split() == ["-p", "ours", "-p", "also-ours"]
 
 
 def generic_verifier():

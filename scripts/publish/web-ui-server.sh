@@ -67,7 +67,7 @@ stage=$(mktemp -d "${TMPDIR:-/tmp}/mn-web-ui-server-publish.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
 build_release() {
-  local out=$1 target repo rust_version
+  local out=$1 target repo rust_version cache crates
   # mn-api builds against ../mn-client-support, so both come from the same tag.
   for repo in mn-api mn-client-support; do
     mkdir -p "$stage/source/$repo"
@@ -78,26 +78,36 @@ build_release() {
     fi
   done
   mkdir -p "$out"
+  cache=$(release_build_cache web-ui-server)
+  crates=$(local_crate_options "$stage/source/mn-api")
   for target in aarch64-apple-darwin x86_64-apple-darwin; do
     rustup target add "$target" >/dev/null
+    # shellcheck disable=SC2086 # crates is a list of options.
+    cargo clean --locked --release --manifest-path "$stage/source/mn-api/Cargo.toml" --target "$target" \
+      --target-dir "$cache" $crates
     cargo build --locked --release --manifest-path "$stage/source/mn-api/Cargo.toml" --target "$target" \
-      --target-dir "$stage/target" --bin mn-web-ui-server
-    install -m 755 "$stage/target/$target/release/mn-web-ui-server" "$out/mn-web-ui-server-$target"
+      --target-dir "$cache" --bin mn-web-ui-server
+    install -m 755 "$cache/$target/release/mn-web-ui-server" "$out/mn-web-ui-server-$target"
   done
   # Linux builds share Core's Debian baseline; x86_64 cross-links from the arm64 container.
   rust_version=$(rustc --version | awk '{print $2}')
   podman run --rm --platform linux/arm64 --security-opt label=disable \
-    --volume "$stage/source:/src:ro" --volume "$out:/output:rw" --workdir /src/mn-api \
-    --env CARGO_TARGET_DIR=/tmp/target \
+    --volume "$stage/source:/src:ro" --volume "$out:/output:rw" \
+    --volume mn-release-build:/cache --workdir /src/mn-api \
+    --env CARGO_HOME=/cache/cargo --env CARGO_TARGET_DIR="/cache/web-ui-server/$rust_version" \
+    --env LOCAL_CRATES="$crates" \
     --env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
     --env CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc \
     "docker.io/library/rust:${rust_version}-bookworm" sh -ec '
       apt-get update -qq
       apt-get install -y -qq gcc-x86-64-linux-gnu libc6-dev-amd64-cross >/dev/null
       rustup target add x86_64-unknown-linux-gnu >/dev/null
+      mkdir -p /cache/web-ui-server
+      find /cache/web-ui-server -mindepth 1 -maxdepth 1 ! -path "$CARGO_TARGET_DIR" -exec rm -rf {} +
       for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+        cargo clean --locked --release --target "$target" $LOCAL_CRATES
         cargo build --locked --release --target "$target" --bin mn-web-ui-server
-        install -m 755 "/tmp/target/$target/release/mn-web-ui-server" "/output/mn-web-ui-server-$target"
+        install -m 755 "$CARGO_TARGET_DIR/$target/release/mn-web-ui-server" "/output/mn-web-ui-server-$target"
       done'
   for target in "${targets[@]}"; do generic_write_checksums "$out" "mn-web-ui-server-$target"; done
 }

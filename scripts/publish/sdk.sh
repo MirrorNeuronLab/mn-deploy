@@ -68,7 +68,7 @@ stage=$(mktemp -d "${TMPDIR:-/tmp}/mn-sdk-publish.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 
 build_release() {
-  local out=$1 target command rust_version declared
+  local out=$1 target command rust_version declared cache crates
   # A staged release source (git archive with its version files set) has no .git.
   if [ -e "$sdk/.git" ] && [ -n "$(git -C "$sdk" status --porcelain)" ]; then
     echo "Commit or stash changes in $sdk before publishing." >&2
@@ -85,12 +85,17 @@ build_release() {
     exit 1
   }
   mkdir -p "$out"
+  cache=$(release_build_cache sdk)
+  crates=$(local_crate_options "$sdk/rust")
   for target in aarch64-apple-darwin x86_64-apple-darwin; do
     rustup target add "$target" >/dev/null
+    # shellcheck disable=SC2086 # crates is a list of options.
+    cargo clean --locked --release --manifest-path "$sdk/rust/Cargo.toml" --target "$target" \
+      --target-dir "$cache" $crates
     cargo build --locked --release --manifest-path "$sdk/rust/Cargo.toml" --target "$target" \
-      --target-dir "$stage/target" -p mn-sdk-cli -p mn-sdk-runtime --bins
+      --target-dir "$cache" -p mn-sdk-cli -p mn-sdk-runtime --bins
     for command in "${commands[@]}"; do
-      install -m 755 "$stage/target/$target/release/$command" "$out/$command-$target"
+      install -m 755 "$cache/$target/release/$command" "$out/$command-$target"
     done
   done
   # Linux hosts and workers share Core's Debian baseline, so one glibc floor
@@ -100,8 +105,9 @@ build_release() {
   # checkout (../Membrane), so mount it where that relative path resolves.
   podman run --rm --platform linux/arm64 --security-opt label=disable \
     --volume "$sdk:/src:ro" --volume "$workspace/Membrane:/Membrane:ro" \
-    --volume "$out:/output:rw" --workdir /src/rust \
-    --env CARGO_TARGET_DIR=/tmp/target \
+    --volume "$out:/output:rw" --volume mn-release-build:/cache --workdir /src/rust \
+    --env CARGO_HOME=/cache/cargo --env CARGO_TARGET_DIR="/cache/sdk/$rust_version" \
+    --env LOCAL_CRATES="$crates" \
     --env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc \
     --env CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc \
     --env CXX_x86_64_unknown_linux_gnu=x86_64-linux-gnu-g++ \
@@ -113,10 +119,13 @@ build_release() {
       CARGO_BUILD_JOBS=$(awk -v cpus="$(nproc)" "/^MemAvailable:/ {
         n = int(\$2 / 2097152); if (n < 1) n = 1; if (n > cpus) n = cpus; print n }" /proc/meminfo)
       export CARGO_BUILD_JOBS
+      mkdir -p /cache/sdk
+      find /cache/sdk -mindepth 1 -maxdepth 1 ! -path "$CARGO_TARGET_DIR" -exec rm -rf {} +
       for target in aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+        cargo clean --locked --release --target "$target" $LOCAL_CRATES
         cargo build --locked --release --target "$target" -p mn-sdk-cli -p mn-sdk-runtime --bins
         for command in mn-sdk mn-runtime mn-native-sdk-grpc; do
-          install -m 755 "/tmp/target/$target/release/$command" "/output/$command-$target"
+          install -m 755 "$CARGO_TARGET_DIR/$target/release/$command" "/output/$command-$target"
         done
       done'
   for file in "${files[@]}"; do (cd "$out" && sha256_file "$file" >"$file.sha256"); done
