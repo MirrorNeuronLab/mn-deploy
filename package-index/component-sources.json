@@ -69,5 +69,16 @@
   },
   "sdk:v0.1.5": {
     "tree": "3ade7c44ba43d6804ee3ed65cc338357c877abef"
+  },
+  "core:v2.0.8": {
+    "tree": "06ba19117078dcffdf56be9d4ec84ec4f18007d9"
+  },
+  "sdk:v0.1.7": {
+    "tree": "bd7a95991d8d2f09989a8c1584372b38d388c2c0"
+  },
+  "clients:v2.0.9": {
+    "mn-client-support": "bedc262ade7608ad3650a812f9602c09cfbdbff6",
+    "mn-cli": "c759060b3a3dbd3778e12a1d6395c5c2b088788d",
+    "mn-api": "5e584b3096b208a60b88c4d00a6004f9130f67b3"
   }
 }
