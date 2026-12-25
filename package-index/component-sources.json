@@ -80,5 +80,8 @@
     "mn-client-support": "bedc262ade7608ad3650a812f9602c09cfbdbff6",
     "mn-cli": "c759060b3a3dbd3778e12a1d6395c5c2b088788d",
     "mn-api": "5e584b3096b208a60b88c4d00a6004f9130f67b3"
+  },
+  "sdk:v0.1.8": {
+    "tree": "b92a26d8eb1c83fb08db9ed2f46789a021f5393c"
   }
 }
