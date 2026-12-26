@@ -38,6 +38,7 @@ REPOSITORIES=(
   mn-skills
   MirrorNeuron
   Membrane
+  Synapse
 )
 
 usage() {

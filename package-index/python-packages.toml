@@ -419,3 +419,16 @@ version = "0.1.4"
 installer_groups = []
 binary_default = false
 source_hash = "v2:bfa4a8c7af6f11cac9e2140d4d40f8858c145a78a7bf4e8390b6350295ee19d5"
+
+# Synapse is an optional extension: no installer installs it, `mn extension add synapse`
+# does. The runtime asks for the exact version in
+# mn-sdk/rust/crates/runtime/assets/extensions.json. After publishing a newer Synapse,
+# change that version too. 0.0.0 means that nothing is published yet.
+
+[[packages]]
+name = "synapsy"
+path = "Synapse"
+publish_group = "extension"
+version = "0.0.0"
+installer_groups = []
+binary_default = false

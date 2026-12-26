@@ -399,6 +399,16 @@ def test_sdk_entry_follows_its_project_version():
     )
 
 
+def test_synapse_is_published_but_no_installer_installs_it():
+    data = indexer.tomllib.loads(
+        (DEPLOY / "package-index/python-packages.toml").read_text()
+    )
+    entry = next(p for p in data["packages"] if p["name"] == "synapsy")
+    assert entry["installer_groups"] == [] and entry["binary_default"] is False
+    for name in ("install.sh", "install_dev.sh", "install.ps1"):
+        assert "synaps" not in (DEPLOY / name).read_text().lower(), name
+
+
 def test_install_reads_every_artifact_from_public_gar():
     source = (DEPLOY / "install.sh").read_text()
     for pin in ("MN_DEFAULT_MOTIFS_VERSION", "MN_DEFAULT_SKILLS_WASM_VERSION"):
