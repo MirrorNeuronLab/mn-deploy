@@ -235,6 +235,15 @@ installer_groups = ["skill"]
 binary_default = false
 source_hash = "v2:97878687e87bc245d5fe63d70a9a8ead3b4426c878694103fb8afb14947e901b"
 
+# 0.0.0 means that nothing is published yet. The next release publishes it.
+[[packages]]
+name = "mirrorneuron-mock-connector-skill"
+path = "mn-skills/mock_connector_skill"
+publish_group = "skill"
+version = "0.0.0"
+installer_groups = ["skill"]
+binary_default = false
+
 [[packages]]
 name = "mirrorneuron-model-checking-skill"
 path = "mn-skills/model_checking_skill"
