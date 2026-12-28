@@ -140,7 +140,7 @@ export MN_INSTALL_VERBOSE=Y
 install_runtime() {
   /bin/bash "$deploy/install.sh" --runtime-only --yes --no-start --no-redis --no-context-engine --no-openshell --verbose "$@" >"$fixture/install.log" 2>&1
 }
-install_runtime || {
+MN_CONTEXT_HOST_PORT=50152 MN_ARTIFACT_PORT=55760 install_runtime || {
   cat "$fixture/install.log"
   exit 1
 }
@@ -167,6 +167,8 @@ current=$(readlink "$MN_HOME/venv")
 [ ! -e "$MN_HOME/$previous" ]
 [ "$(cat "$MN_HOME/durable")" = 'durable job state' ]
 [ "$(cat "$MN_HOME/runtime.token")" = runtime-token ]
+grep -qx 'MN_CONTEXT_HOST_PORT=50152' "$MN_HOME/docker-compose.env"
+grep -qx 'MN_ARTIFACT_PORT=55760' "$MN_HOME/docker-compose.env"
 
 # A failed replacement restores the prior generation and its host launcher.
 if TEST_FAIL_PREPARE=1 install_runtime; then

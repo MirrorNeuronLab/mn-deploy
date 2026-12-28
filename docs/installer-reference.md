@@ -89,7 +89,7 @@ or cached catalog and the public HTTPS hosted catalog.
 
 Production reinstall stages a replacement Linux environment inside Podman
 and switches the active generation after preflight. A failed activation restores
-the previous generation. Source reinstall resolves the base interpreter before
+the previous generation and removes a Linux boot service that it added. Source reinstall resolves the base interpreter before
 replacing the virtual environment and restores its previous environment if
 package installation or import validation fails. Ordinary reinstall preserves
 Job data.
@@ -435,6 +435,8 @@ When moving a node from Docker, stop its legacy MirrorNeuron Compose project
 before starting the Podman runtime so it can bind the configured ports.
 The runtime selects available Syncthing ports when the installer receives no
 explicit `MN_SYNCTHING_GUI_PORT` or `MN_SYNCTHING_SYNC_PORT` values.
+The context memory and artifact ports are fixed. If another runtime uses them, set
+`MN_CONTEXT_HOST_PORT` and `MN_ARTIFACT_PORT` for the installer, which saves them.
 
 ### Docker workers
 

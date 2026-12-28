@@ -190,6 +190,9 @@ runtime to select. Reinstall preserves each saved range and its allocation
 policy. Explicit environment values override the saved range and pin it.
 Fresh installations leave Syncthing port selection to the runtime unless the
 operator sets `MN_SYNCTHING_GUI_PORT` or `MN_SYNCTHING_SYNC_PORT`.
+The Linux boot service gets its settings only from `docker-compose.env`, so every
+installer port must be saved there. Reinstall keeps the saved `MN_CONTEXT_HOST_PORT`
+and `MN_ARTIFACT_PORT`.
 The installer reports TCP port conflicts and retains the startup log
 when a non-interactive startup fails.
 
@@ -370,7 +373,9 @@ catalog and Python dependency wheels inside the pinned Core image before stoppin
 owned services. The Linux SDK environment is built at its final path inside a
 versioned `runtime-releases` generation. Activation backs up the previous venv
 link and generated configuration. A failed replacement restores those
-files and attempts to restart a previously ready runtime. Fresh clients remain
+files and attempts to restart a previously ready runtime. It first stops and removes
+a boot service that this install added, or one that has no runtime to return to,
+because systemd restarts a failed service every 10 seconds. Fresh clients remain
 available if Podman/preflight fails. User data and job-owned workers are preserved.
 Activation reconciles confirmed native-resource orphans while the current Core
 and SDK are still available, before stopping host services or moving the venv.

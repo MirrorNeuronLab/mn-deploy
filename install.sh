@@ -1431,7 +1431,13 @@ function prepare_runtime_compose_sidecars() {
 
 function mn_runtime_port_settings() {
   local compose_env="$1" prefix
-  local start_key end_key policy_key start end policy
+  local start_key end_key policy_key start end policy context_port artifact_port
+
+  # The boot service gets its settings only from this file. A reinstall keeps the
+  # saved ports, because the defaults can belong to another runtime on this host.
+  context_port="${MN_CONTEXT_HOST_PORT:-$(mn_read_env_value "$compose_env" MN_CONTEXT_HOST_PORT)}" || return
+  artifact_port="${MN_ARTIFACT_PORT:-$(mn_read_env_value "$compose_env" MN_ARTIFACT_PORT)}" || return
+  printf 'MN_CONTEXT_HOST_PORT=%s\nMN_ARTIFACT_PORT=%s\n' "${context_port:-50052}" "${artifact_port:-55660}"
 
   # The runtime selects the default ranges at startup. Keep saved values and
   # their allocation policy when a reinstall regenerates the Compose env file.
@@ -1894,6 +1900,7 @@ function mn_binary_begin_install() {
   MN_BINARY_STOPPED=N
   MN_BINARY_WAS_RUNNING=N
   MN_BINARY_HAD_RUNTIME=N
+  MN_BOOT_SERVICE_ADDED=""
   if [ -e "$VENV_DIR" ] || [ -L "$VENV_DIR" ]; then MN_BINARY_HAD_RUNTIME=Y; fi
   local item
   for item in bin/mn bin/mn-api bin/mn-client-support bin/mn-web-ui-server bin/mn-sdk bin/mn-runtime bin/mn-runtime-host bin/mn-runtime-python bin/mn-runtime-container bin/wac server.sh install_metadata.json docker-compose.yml docker-compose.env package-index/python-packages.toml client-current webui web-ui-source; do
@@ -1920,6 +1927,8 @@ function mn_binary_install_exit() {
   fi
   if [ "$status" -ne 0 ]; then
     if [ "$MN_BINARY_ACTIVATED" = Y ]; then
+      # Before the stop, because systemd keeps restarting a service that failed.
+      [ -z "${MN_BOOT_SERVICE_ADDED:-}" ] || mn_remove_boot_service "$MN_BOOT_SERVICE_ADDED"
       if [ -x "$INSTALL_DIR/bin/mn-runtime-host" ]; then
         MN_HOME="$INSTALL_DIR" "$INSTALL_DIR/bin/mn-runtime" stop >/dev/null 2>&1 || {
           print_error "Could not stop the replacement runtime. Recovery files: $MN_BINARY_BACKUP"
@@ -2044,6 +2053,39 @@ function mn_begin_runtime_install() {
 
 function mn_start_installed_runtime() {
   mn_run_runtime_start_command "$BIN_DIR/mn-runtime" start
+}
+
+# The unit that `mn-runtime boot-service` manages for this runtime home.
+function mn_boot_service_unit() {
+  local checksum
+  if command -v shasum >/dev/null 2>&1; then
+    checksum="$(printf '%s' "$INSTALL_DIR" | shasum -a 256)" || return 1
+  else
+    checksum="$(printf '%s' "$INSTALL_DIR" | sha256sum)" || return 1
+  fi
+  printf '%s/systemd/user/mirror-neuron-runtime-%s.service\n' "${XDG_CONFIG_HOME:-$HOME/.config}" "${checksum:0:16}"
+}
+
+function mn_start_boot_service() {
+  local unit
+  unit="$(mn_boot_service_unit)" || return 1
+  # A rollback keeps a unit only if it was there before and still has a runtime to
+  # start. An earlier failed install can leave one without a runtime.
+  if [ ! -e "$unit" ] || [ ! -e "$MN_BINARY_BACKUP/saved/bin/mn-runtime" ]; then
+    MN_BOOT_SERVICE_ADDED="$unit"
+  fi
+  mn_run_runtime_start_command "$BIN_DIR/mn-runtime" boot-service --start
+}
+
+function mn_remove_boot_service() {
+  local unit="$1"
+  [ -e "$unit" ] || return 0
+  if systemctl --user disable --now "${unit##*/}" >/dev/null 2>&1 && rm -f "$unit"; then
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+    systemctl --user reset-failed "${unit##*/}" >/dev/null 2>&1 || true
+  else
+    print_warning "Could not remove the runtime boot service. Next: run systemctl --user disable --now ${unit##*/}, then delete $unit."
+  fi
 }
 
 function mn_finish_runtime_install() {
@@ -4305,9 +4347,7 @@ EOF
     MN_HOME="$INSTALL_DIR" "$BIN_DIR/mn-runtime" compose -- "$@"
   }
   if [ "$START_NOW" = Y ] && [ "$(uname -s)" = Linux ] && [ -d /run/systemd/system ]; then
-    function mn_start_installed_runtime() {
-      mn_run_runtime_start_command "$BIN_DIR/mn-runtime" boot-service --start
-    }
+    function mn_start_installed_runtime() { mn_start_boot_service; }
   fi
 
   print_detail "SDK ${SDK_INSTALL_VERSION}; CLI ${CLI_INSTALL_VERSION}; API ${API_INSTALL_VERSION}; Web UI ${WEB_UI_INSTALL_VERSION}"
