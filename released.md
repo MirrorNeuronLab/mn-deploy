@@ -334,3 +334,16 @@ requires separate approval.
 - GAR Docker: mirror-neuron-core and membrane-context-engine each published
   v2.0.12, 2.0.12, and latest (pointing to this release at confirmation).
 - GitHub tag: v2.0.12 across the release repositories.
+
+## v2.0.13 -- 2026-12-27
+
+- GAR generic: mn-cli, mn-api and mn-client-support Wasm components and the
+  mn-web-ui-server proxy at v2.0.13; mn-motifs and mn-skills-wasm at v2.0.13;
+  mn-sdk native binaries at the mn-sdk version in install.sh.
+- GAR npm: mirrorneuron-web-ui@2.0.13 in mirrorneuron-npm.
+- GAR Python: all packages in package-index/python-packages.toml.
+- GAR generic: signed, notarized mirrorneuron-pc-use for macOS arm64 and x86_64;
+  immutable native-source versions in mirrorneuron-binaries/mn-computer-use.
+- GAR Docker: mirror-neuron-core and membrane-context-engine each published
+  v2.0.13, 2.0.13, and latest (pointing to this release at confirmation).
+- GitHub tag: v2.0.13 across the release repositories.
