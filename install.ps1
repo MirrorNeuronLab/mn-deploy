@@ -38,6 +38,8 @@ param(
     # The oldest WSL release that Podman supports.
     $MinimumWsl = [version]'2.5.1'
     $WasmtimeVersion = '51.0.0'
+    # Older clients left temporary files with this name, and older uninstallers kept them.
+    $ClientTempFile = '^\.tmp[A-Za-z0-9]{6}$'
     $WasmtimeDigests = @{
         x86_64  = 'd2f5853a1cded9b1256b45cd57686b6855e69049ef07fd4ad78feb78dfa3aada'
         aarch64 = '6f59fea3e69543a24e95ed97de12b1ec3c693e58b261e660ae545c1187254cb9'
@@ -353,6 +355,13 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
         }
     }
 
+    function Test-UnusedFolder([string]$Path) {
+        if (-not [IO.Directory]::Exists($Path)) { return $true }
+        if ([IO.Directory]::GetDirectories($Path).Length) { return $false }
+        $others = @([IO.Directory]::GetFiles($Path) | Split-Path -Leaf | Where-Object { $_ -cnotmatch $ClientTempFile })
+        return $others.Count -eq 0
+    }
+
     function Install-Client([string]$ClientHome, [string]$Arch, [string]$InstallScript, [bool]$ClientOnly) {
         Write-Step "Installing the client in $ClientHome"
         $role = Get-InstallRole $ClientHome
@@ -360,7 +369,7 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
             if ($role -ne 'client') {
                 Stop-Install "$ClientHome holds a different kind of installation." 'Choose another folder with MN_HOME.'
             }
-        } elseif ([IO.Directory]::Exists($ClientHome) -and [IO.Directory]::GetFileSystemEntries($ClientHome).Length) {
+        } elseif (-not (Test-UnusedFolder $ClientHome)) {
             Stop-Install "$ClientHome is not empty and holds no client." 'Choose an empty folder with MN_HOME.'
         } else {
             # Claim the folder first, so that a rerun can continue after a failure.

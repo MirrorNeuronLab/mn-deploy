@@ -136,3 +136,68 @@ Describe 'Podman' {
         { Install-Podman } | Should -Throw '*winget is missing*'
     }
 }
+
+Describe 'Reinstall' {
+    BeforeAll {
+        # Load both scripts' settings and functions. Later definitions win, so keep them apart.
+        $ClientTempFile = '^\.tmp[A-Za-z0-9]{6}$'
+        $script:uninstall = [scriptblock]::Create((Read-Function (Join-Path $root 'uninstall.ps1')))
+    }
+
+    BeforeEach {
+        $script:folder = Join-Path ([IO.Path]::GetTempPath()) ('mn-test-' + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($script:folder)
+        function Add-Item([string]$Name) { [IO.File]::WriteAllText((Join-Path $script:folder $Name), 'x') }
+    }
+
+    AfterEach {
+        Remove-Item -LiteralPath $script:folder -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'accepts a missing or empty folder' {
+        Test-UnusedFolder $script:folder | Should -BeTrue
+        Test-UnusedFolder (Join-Path $script:folder 'missing') | Should -BeTrue
+    }
+
+    It 'accepts a folder that holds only what an older client left' {
+        Add-Item '.tmpAb12Cd'
+        Add-Item '.tmpzzzzz9'
+        Test-UnusedFolder $script:folder | Should -BeTrue
+        # The installer removes nothing.
+        [IO.Directory]::GetFiles($script:folder).Length | Should -Be 2
+    }
+
+    It 'refuses a folder that holds <_>' -ForEach 'notes.txt', '.tmp', '.tmpAb12C', '.tmpAb12Cde', '.tmpAb12Cd.txt', 'a.tmpAb12Cd' {
+        Add-Item '.tmpAb12Cd'
+        Add-Item $_
+        Test-UnusedFolder $script:folder | Should -BeFalse
+    }
+
+    It 'refuses a folder whose name only looks like a leftover file' {
+        [void][IO.Directory]::CreateDirectory((Join-Path $script:folder '.tmpAb12Cd'))
+        Test-UnusedFolder $script:folder | Should -BeFalse
+    }
+
+    It 'can install again after a removal' {
+        Add-Item 'install_metadata.json'
+        Add-Item 'client.json'
+        Add-Item '.tmpAb12Cd'
+        & {
+            . $script:uninstall
+            function Remove-UserPath { }
+            Remove-Client $script:folder
+        }
+        [IO.Directory]::Exists($script:folder) | Should -BeFalse
+        Test-UnusedFolder $script:folder | Should -BeTrue
+    }
+
+    It 'keeps other files when it removes a client' {
+        foreach ($name in 'install_metadata.json', '.tmpAb12Cd', '.tmpnotes.txt', 'notes.txt') { Add-Item $name }
+        & {
+            . $script:uninstall
+            function Remove-UserPath { }
+            Remove-Client $script:folder
+        }
+        ([IO.Directory]::GetFiles($script:folder) | Split-Path -Leaf | Sort-Object) -join ',' | Should -Be '.tmpnotes.txt,notes.txt'
+    }
+}

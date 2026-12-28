@@ -121,6 +121,10 @@ or through `irm | iex`. They stay ASCII and never call `exit`, which would close
 terminal. Each step checks for its result first, so a rerun continues after a failure or a
 restart. Windows is never restarted automatically.
 
+Older clients left temporary files named `.tmp` plus six letters or digits in `MN_HOME`.
+`uninstall.ps1` removes them, and `install.ps1` accepts a folder that holds nothing else. Any
+other file stops a new installation, and neither script deletes it.
+
 The client versions have one source: the pins in the `install.sh` that the installer
 downloads. The machine runs those same bytes, checked by SHA-256. `mn-client-support` carries
 the Windows launcher and prints it with `--print-windows-launcher`. A release without it stops
