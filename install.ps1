@@ -513,6 +513,22 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
         $prepare = 'missing=; for pair in curl:curl tar:tar xz:xz awk:gawk find:findutils ps:procps-ng; do ' +
         'command -v ${pair%%:*} >/dev/null 2>&1 || missing=$missing\ ${pair#*:}; done; ' +
         '[ -z ${missing:+x} ] || sudo -n dnf -y install $missing || exit; ' +
+        # With WSL 3, this machine can lack the CPU, memory and process limits, and Podman
+        # then refuses each container that asks for one. Turn cgroups off to ignore them.
+        'conf=/etc/containers; [ $(id -u) = 0 ] || conf=~/.config/containers; ' +
+        'conf=$conf/containers.conf.d/90-mirror-neuron-cgroups.conf; ' +
+        'limits=$(podman info --format {{.Host.CgroupControllers}}) || exit; changed=; ' +
+        'case $limits in *cpu*memory*pids*) [ ! -e $conf ] || { rm $conf && changed=1; } ;; ' +
+        '*) [ -e $conf ] || { mkdir -p ${conf%/*} && ' +
+        'printf \[containers\]\\ncgroups=\\047disabled\\047\\n > $conf && changed=1; } || exit; ' +
+        'echo This WSL release does not support container limits. Jobs run without them. ;; esac; ' +
+        # Mirrored networking uses the only seccomp listener that Linux allows, and the sandbox
+        # of a Docker worker needs its own.
+        'mode=$(wslinfo --networking-mode 2>/dev/null); [ x$mode != xmirrored ] || ' +
+        'echo Jobs that use a Docker worker cannot run while WSL uses networkingMode=mirrored.; ' +
+        # The Podman service reads its settings when it starts. Containers keep running.
+        'user=--user; [ $(id -u) != 0 ] || user=--system; ' +
+        '[ -z $changed ] || systemctl $user try-restart podman.service || exit; ' +
         # Podman creates this folder as root, and the runtime adds its startup service there.
         'units=~/.config/systemd; [ ! -e $units ] || [ -w $units/user ] || sudo -n chown -R $(id -u):$(id -g) $units'
         if ((Invoke-Machine $Podman $Machine $prepare) -ne 0) {

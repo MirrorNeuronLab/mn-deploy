@@ -4,6 +4,7 @@ from pathlib import Path
 import os
 import re
 import subprocess
+import tomllib
 
 import pytest
 
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALL = (ROOT / "install.ps1").read_text()
 UNINSTALL = (ROOT / "uninstall.ps1").read_text()
 BASH = (ROOT / "install.sh").read_text()
+ALL_LIMITS = "[cpuset cpu io memory pids]"
 
 
 @pytest.mark.parametrize("name", ["install.ps1", "uninstall.ps1"])
@@ -56,26 +58,72 @@ def test_setup_uses_the_documented_commands():
     assert "Podman Desktop" not in INSTALL
 
 
-@pytest.mark.parametrize("mode, repaired", [(0o755, False), (0o555, True)])
-def test_runtime_can_add_its_service_to_the_podman_machine(tmp_path, mode, repaired):
-    # Podman creates this folder as root in its WSL2 machine.
+def prepare_machine(home, controllers, networking="nat"):
+    """Run the setup of the Podman machine with fake tools, and return calls and output."""
     start = INSTALL.index("$prepare = ")
     block = INSTALL[start : INSTALL.index("if ((Invoke-Machine", start)]
     lines = [line for line in block.splitlines() if not line.strip().startswith("#")]
     command = "".join(re.findall(r"'(.*)'", "\n".join(lines)))
+    # Windows PowerShell drops double quotes from arguments.
     assert '"' not in command
+    tools = home / "bin"
+    tools.mkdir(exist_ok=True)
+    answers = {
+        "sudo": "",
+        "systemctl": "",
+        "podman": controllers,
+        "wslinfo": networking,
+    }
+    for name, answer in answers.items():
+        tool = tools / name
+        tool.write_text(
+            f'#!/bin/sh\necho "{name} $@" >> "$HOME/calls.log"\necho "{answer}"\n'
+        )
+        tool.chmod(0o755)
+    log = home / "calls.log"
+    log.write_text("")
+    environment = {"HOME": str(home), "PATH": f"{tools}:{os.environ['PATH']}"}
+    result = subprocess.run(
+        ["bash", "-c", command],
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return log.read_text() + result.stdout
+
+
+@pytest.mark.parametrize("mode, repaired", [(0o755, False), (0o555, True)])
+def test_runtime_can_add_its_service_to_the_podman_machine(tmp_path, mode, repaired):
+    # Podman creates this folder as root in its WSL2 machine.
     units = tmp_path / ".config/systemd/user"
     units.mkdir(parents=True)
     units.chmod(mode)
-    sudo = tmp_path / "bin/sudo"
-    sudo.parent.mkdir()
-    sudo.write_text('#!/bin/sh\necho "$@" >> "$HOME/sudo.log"\n')
-    sudo.chmod(0o755)
-    environment = {"HOME": str(tmp_path), "PATH": f"{sudo.parent}:{os.environ['PATH']}"}
-    subprocess.run(["bash", "-c", command], env=environment, check=True)
-    log = tmp_path / "sudo.log"
-    calls = log.read_text() if log.exists() else ""
+    calls = prepare_machine(tmp_path, ALL_LIMITS)
     assert (f"chown -R {os.getuid()}:{os.getgid()} {units.parent}" in calls) == repaired
+
+
+def test_containers_start_where_wsl_supports_no_limits(tmp_path):
+    settings = tmp_path / ".config/containers/containers.conf.d"
+    conf = settings / "90-mirror-neuron-cgroups.conf"
+    restart = "systemctl --user try-restart podman.service"
+
+    assert restart not in prepare_machine(tmp_path, ALL_LIMITS)
+    assert not conf.exists()
+
+    assert restart in prepare_machine(tmp_path, "[]")
+    assert tomllib.loads(conf.read_text()) == {"containers": {"cgroups": "disabled"}}
+    assert restart not in prepare_machine(tmp_path, "[]")
+
+    # A later WSL release or setting brings the limits back.
+    assert restart in prepare_machine(tmp_path, ALL_LIMITS)
+    assert not conf.exists()
+
+
+def test_setup_warns_that_mirrored_networking_blocks_docker_workers(tmp_path):
+    warning = "cannot run while WSL uses networkingMode=mirrored"
+    assert warning in prepare_machine(tmp_path, ALL_LIMITS, "mirrored")
+    assert warning not in prepare_machine(tmp_path, ALL_LIMITS, "nat")
 
 
 def test_client_mode_skips_the_runtime_setup():
