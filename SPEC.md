@@ -429,7 +429,9 @@ Inconclusive reconciliation preserves resources and cleanup evidence.
 `uninstall.sh` disables inherited Bash source/command tracing and shows progress,
 results and actionable errors by default. Child-command output goes to a private
 temporary log that is removed on success and retained on failure. `-v`/`--verbose`
-shows child-command diagnostics. Cleanup failures retain their nonzero status.
+shows child-command diagnostics. Cleanup failures retain their nonzero status. It
+also runs as `curl ... | bash`: Bash reads the whole script before the removal starts,
+and no command can take the script as its input.
 
 User-facing entrypoints support the documented macOS/Linux host paths. Shell
 code must quote values, handle spaces in paths, and avoid undocumented global

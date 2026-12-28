@@ -92,3 +92,36 @@ def test_inherited_tracing_does_not_dump_script(tmp_path):
     assert "function print_header" not in output
     assert "+ exec" not in output
     assert not list(tmp_path.glob("mn-uninstall.*"))
+
+
+def test_a_piped_uninstall_does_not_stop_early(tmp_path):
+    # The documented `curl ... | bash`: every command shares its input with the script.
+    home = tmp_path / "home"
+    install = home / ".mn"
+    install.mkdir(parents=True)
+    bins = tmp_path / "bin"
+    bins.mkdir()
+    (bins / "uname").write_text("#!/bin/sh\necho Linux\n")
+    # Answers nothing, and reads all of its input as Podman's remote client can.
+    (bins / "podman").write_text(
+        "#!/bin/sh\ncat >/dev/null\n"
+        'case "$1 $2" in "network inspect" | "image inspect") exit 1 ;; esac\n'
+    )
+    for tool in bins.iterdir():
+        tool.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-s", "--", "--yes"],
+        input=SCRIPT.read_text(),
+        env={
+            "HOME": str(home),
+            "PATH": f"{bins}:/usr/bin:/bin",
+            "TMPDIR": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "MirrorNeuron uninstallation completed." in output
+    assert not install.exists()

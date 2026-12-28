@@ -214,7 +214,7 @@ elif [ "$(uname -s)" = Linux ] && [ -x "$VENV_DIR/bin/python" ] &&
   "$VENV_DIR/bin/python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
   print_step "Removing runtime boot service"
   "$VENV_DIR/bin/python" -m mn_sdk.host.boot_service --remove "$INSTALL_DIR"
-fi
+fi </dev/null
 
 function read_env_value() {
   local file="$1"
@@ -602,98 +602,102 @@ function remove_docker_runtime_project() {
   print_success "Removed Compose containers, orphan services, named volumes, and owned networks."
 }
 
-if command -v podman >/dev/null 2>&1; then
-  if ! remove_docker_runtime_project; then
-    exit 1
-  fi
-else
-  print_warning "Podman not installed, skipping container, volume, and network cleanup."
-fi
-
-if [ "$CONTAINER_SDK" != Y ] && compgen -G "$INSTALL_DIR/models/llama.cpp/*/server.json" >/dev/null; then
-  print_step "Stopping native llama.cpp model servers"
-  if ! MN_HOME="$INSTALL_DIR" "$VENV_DIR/bin/python" -m mn_sdk.models.native_llama stop-all; then
-    print_error "Could not verify or stop the native model servers in $INSTALL_DIR."
-    exit 1
-  fi
-fi
-
-print_step "Removing Symlinks"
-rm -f "$BIN_DIR/mn" "$BIN_DIR/mn-api" "$RUNTIME_BIN_DIR/mn" "$RUNTIME_BIN_DIR/mn-api"
-print_success "Removed mn and mn-api command links."
-
-print_step "Removing Python Virtual Environment"
-if [ -d "$VENV_DIR" ]; then
-  rm -rf "$VENV_DIR"
-  print_success "Removed virtual environment at $VENV_DIR"
-else
-  print_success "Virtual environment not found, skipping."
-fi
-
-print_step "Removing Core Installation"
-if [ -d "$INSTALL_DIR" ]; then
-  rm -rf "$INSTALL_DIR"
-  print_success "Removed core installation at $INSTALL_DIR"
-else
-  print_success "Core installation not found, skipping."
-fi
-print_step "Removing Web UI Installation"
-if [ -d "$UI_DIR" ] || [ -L "$UI_DIR" ]; then
-  rm -rf "$UI_DIR"
-  print_success "Removed Web UI installation at $UI_DIR"
-else
-  print_success "Web UI installation not found, skipping."
-fi
-print_step "Removing Podman Images and OpenShell Artifacts"
-if command -v podman &>/dev/null; then
-  if podman image inspect mirror-neuron-core:latest >/dev/null 2>&1; then
-    podman rmi mirror-neuron-core:latest >/dev/null 2>&1 || true
-    print_success "Removed Core image."
-  else
-    print_success "Core image not found, skipping."
-  fi
-
-  if podman ps -a --format '{{.Names}}' | grep -q '^openshell-cluster-openshell$'; then
-    podman rm -f openshell-cluster-openshell >/dev/null 2>&1 || true
-    print_success "Removed OpenShell gateway container."
-  else
-    print_success "OpenShell gateway container not found, skipping."
-  fi
-
-  removed_image="N"
-  for image in \
-    $(podman image ls --format '{{.ID}}' --filter reference='localhost/mirror-neuron/worker' 2>/dev/null) \
-    $(podman image ls --format '{{.ID}}' --filter reference='quay.io/ai-openshell/*' 2>/dev/null) \
-    "ghcr.io/nvidia/openshell/gateway:latest" \
-    "ghcr.io/nvidia/openshell/gateway:0.0.47" \
-    "ghcr.io/nvidia/openshell/cluster:0.0.16" \
-    "ghcr.io/nvidia/openshell/cluster:latest"; do
-    if podman image inspect "$image" >/dev/null 2>&1; then
-      podman rmi "$image" >/dev/null 2>&1 || true
-      removed_image="Y"
+# With `curl ... | bash`, this script is the standard input. Bash must read the rest of
+# it first, and no command here may take it, or the removal stops early without an error.
+{
+  if command -v podman >/dev/null 2>&1; then
+    if ! remove_docker_runtime_project; then
+      exit 1
     fi
-  done
-
-  if [ "$removed_image" = "Y" ]; then
-    print_success "Removed OpenShell Podman image(s)."
   else
-    print_success "OpenShell Podman images not found, skipping."
+    print_warning "Podman not installed, skipping container, volume, and network cleanup."
   fi
 
-  OPENSHELL_CONTAINER_CONFIG_DIR="${OPENSHELL_CONTAINER_CONFIG_DIR:-$HOME/.config/openshell-mirror-neuron}"
-  if [ -d "$OPENSHELL_CONTAINER_CONFIG_DIR" ]; then
-    rm -rf "$OPENSHELL_CONTAINER_CONFIG_DIR"
-    print_success "Removed MirrorNeuron OpenShell container config at $OPENSHELL_CONTAINER_CONFIG_DIR."
-  else
-    print_success "MirrorNeuron OpenShell container config not found, skipping."
+  if [ "$CONTAINER_SDK" != Y ] && compgen -G "$INSTALL_DIR/models/llama.cpp/*/server.json" >/dev/null; then
+    print_step "Stopping native llama.cpp model servers"
+    if ! MN_HOME="$INSTALL_DIR" "$VENV_DIR/bin/python" -m mn_sdk.models.native_llama stop-all; then
+      print_error "Could not verify or stop the native model servers in $INSTALL_DIR."
+      exit 1
+    fi
   fi
-else
-  print_warning "Podman not installed, skipping image cleanup."
-fi
 
-if [ -n "$PODMAN_CLEANUP_MACHINE" ]; then
-  mn_stop_empty_podman_machine "$PODMAN_CLEANUP_MACHINE"
-fi
+  print_step "Removing Symlinks"
+  rm -f "$BIN_DIR/mn" "$BIN_DIR/mn-api" "$RUNTIME_BIN_DIR/mn" "$RUNTIME_BIN_DIR/mn-api"
+  print_success "Removed mn and mn-api command links."
 
-echo "" >&3
-print_success "MirrorNeuron uninstallation completed."
+  print_step "Removing Python Virtual Environment"
+  if [ -d "$VENV_DIR" ]; then
+    rm -rf "$VENV_DIR"
+    print_success "Removed virtual environment at $VENV_DIR"
+  else
+    print_success "Virtual environment not found, skipping."
+  fi
+
+  print_step "Removing Core Installation"
+  if [ -d "$INSTALL_DIR" ]; then
+    rm -rf "$INSTALL_DIR"
+    print_success "Removed core installation at $INSTALL_DIR"
+  else
+    print_success "Core installation not found, skipping."
+  fi
+  print_step "Removing Web UI Installation"
+  if [ -d "$UI_DIR" ] || [ -L "$UI_DIR" ]; then
+    rm -rf "$UI_DIR"
+    print_success "Removed Web UI installation at $UI_DIR"
+  else
+    print_success "Web UI installation not found, skipping."
+  fi
+  print_step "Removing Podman Images and OpenShell Artifacts"
+  if command -v podman &>/dev/null; then
+    if podman image inspect mirror-neuron-core:latest >/dev/null 2>&1; then
+      podman rmi mirror-neuron-core:latest >/dev/null 2>&1 || true
+      print_success "Removed Core image."
+    else
+      print_success "Core image not found, skipping."
+    fi
+
+    if podman ps -a --format '{{.Names}}' | grep -q '^openshell-cluster-openshell$'; then
+      podman rm -f openshell-cluster-openshell >/dev/null 2>&1 || true
+      print_success "Removed OpenShell gateway container."
+    else
+      print_success "OpenShell gateway container not found, skipping."
+    fi
+
+    removed_image="N"
+    for image in \
+      $(podman image ls --format '{{.ID}}' --filter reference='localhost/mirror-neuron/worker' 2>/dev/null) \
+      $(podman image ls --format '{{.ID}}' --filter reference='quay.io/ai-openshell/*' 2>/dev/null) \
+      "ghcr.io/nvidia/openshell/gateway:latest" \
+      "ghcr.io/nvidia/openshell/gateway:0.0.47" \
+      "ghcr.io/nvidia/openshell/cluster:0.0.16" \
+      "ghcr.io/nvidia/openshell/cluster:latest"; do
+      if podman image inspect "$image" >/dev/null 2>&1; then
+        podman rmi "$image" >/dev/null 2>&1 || true
+        removed_image="Y"
+      fi
+    done
+
+    if [ "$removed_image" = "Y" ]; then
+      print_success "Removed OpenShell Podman image(s)."
+    else
+      print_success "OpenShell Podman images not found, skipping."
+    fi
+
+    OPENSHELL_CONTAINER_CONFIG_DIR="${OPENSHELL_CONTAINER_CONFIG_DIR:-$HOME/.config/openshell-mirror-neuron}"
+    if [ -d "$OPENSHELL_CONTAINER_CONFIG_DIR" ]; then
+      rm -rf "$OPENSHELL_CONTAINER_CONFIG_DIR"
+      print_success "Removed MirrorNeuron OpenShell container config at $OPENSHELL_CONTAINER_CONFIG_DIR."
+    else
+      print_success "MirrorNeuron OpenShell container config not found, skipping."
+    fi
+  else
+    print_warning "Podman not installed, skipping image cleanup."
+  fi
+
+  if [ -n "$PODMAN_CLEANUP_MACHINE" ]; then
+    mn_stop_empty_podman_machine "$PODMAN_CLEANUP_MACHINE"
+  fi
+
+  echo "" >&3
+  print_success "MirrorNeuron uninstallation completed."
+} </dev/null
