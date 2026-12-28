@@ -25,6 +25,8 @@ param(
     $PSNativeCommandUseErrorActionPreference = $false
 
     $UninstallScriptUrl = 'https://mirrorneuron.io/uninstall.sh'
+    # Older clients left temporary files with this name. They can hold a credential.
+    $ClientTempFile = '^\.tmp[A-Za-z0-9]{6}$'
 
     function Write-Line([string]$Text, [string]$Color) {
         if ($env:NO_COLOR -or -not $Color) { Write-Host $Text } else { Write-Host $Text -ForegroundColor $Color }
@@ -129,7 +131,9 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
         $bin = Join-Path $ClientHome 'bin'
         # Remove the metadata last, so that a rerun can continue after a failure.
         $items = @('client-releases', 'outputs', 'logs', 'client.json', '.client.lock', 'api.token',
-            'podman-machine', 'bin\mn.cmd', 'bin\mn-api.cmd', 'bin\mn-client-support.cmd', 'install_metadata.json')
+            'podman-machine', 'bin\mn.cmd', 'bin\mn-api.cmd', 'bin\mn-client-support.cmd')
+        $items += @([IO.Directory]::GetFiles($ClientHome) | Split-Path -Leaf | Where-Object { $_ -cmatch $ClientTempFile })
+        $items += 'install_metadata.json'
         foreach ($item in $items) {
             $path = Join-Path $ClientHome $item
             if (-not (Test-Path -LiteralPath $path)) { continue }

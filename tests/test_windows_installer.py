@@ -143,3 +143,12 @@ def test_the_scripts_never_touch_the_runtime_credential():
 def test_removal_keeps_shared_software():
     commands = [line for line in UNINSTALL.splitlines() if "Write-Host" not in line]
     assert not re.search(r"machine'?,? '?rm|winget|--unregister", "\n".join(commands))
+
+
+def test_a_new_install_accepts_only_what_removal_misses():
+    # Older clients left these. Both scripts must agree on the exact name.
+    pattern = r"\$ClientTempFile = '(.+)'"
+    names = [re.findall(pattern, script) for script in (INSTALL, UNINSTALL)]
+    assert names[0] == names[1] == [r"^\.tmp[A-Za-z0-9]{6}$"]
+    remove = UNINSTALL[UNINSTALL.index("function Remove-Client") :]
+    assert remove.index("$ClientTempFile") < remove.index("Remove-UserPath $bin")
