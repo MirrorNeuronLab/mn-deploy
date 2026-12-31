@@ -208,6 +208,15 @@ installer_groups = ["skill"]
 binary_default = false
 source_hash = "v2:fdd516096333d9971a95e3ca910bf273af8a780eb0ebaeafde33c38f38548849"
 
+# 0.0.0 means that nothing is published yet. The next release publishes it.
+[[packages]]
+name = "mirrorneuron-macos-posture-skill"
+path = "mn-skills/macos_posture_skill"
+publish_group = "skill"
+version = "0.0.0"
+installer_groups = ["skill"]
+binary_default = false
+
 [[packages]]
 name = "mirrorneuron-market-research-skill"
 path = "mn-skills/market_research_skill"
@@ -226,16 +235,6 @@ installer_groups = ["skill"]
 binary_default = false
 source_hash = "v2:c122ab3e57ade3d9eb692e9f5b8ee9af9ffe394231d1d5cb310ccb4a07cb99cb"
 
-[[packages]]
-name = "mirrorneuron-meeting-summary-skill"
-path = "mn-skills/meeting_summary_skill"
-publish_group = "skill"
-version = "1.3.61"
-installer_groups = ["skill"]
-binary_default = false
-source_hash = "v2:1e1bc60871b923f86e5b1afb5c3ee6cb04b882ad38d48452e0f1866928d10dc3"
-
-# 0.0.0 means that nothing is published yet. The next release publishes it.
 [[packages]]
 name = "mirrorneuron-mock-connector-skill"
 path = "mn-skills/mock_connector_skill"
@@ -264,15 +263,6 @@ binary_default = false
 source_hash = "v2:0957b4cbb3ab6530a3a1751d374b3aa4a14f009f4fe646369e616ce45a7ecb10"
 
 [[packages]]
-name = "mirrorneuron-process-map-skill"
-path = "mn-skills/process_map_skill"
-publish_group = "skill"
-version = "1.3.61"
-installer_groups = ["skill"]
-binary_default = false
-source_hash = "v2:1cef2da27cf1ce4fed8201cf78b8147832b7e85a0f5914203e9d5149d38aa721"
-
-[[packages]]
 name = "mirrorneuron-public-research-orchestrator-skill"
 path = "mn-skills/public_research_orchestrator_skill"
 publish_group = "skill"
@@ -289,24 +279,6 @@ version = "1.3.61"
 installer_groups = ["skill"]
 binary_default = false
 source_hash = "v2:3b4f41e21d55a4d31d282e15c36d6a8013cb39dde07d2313ed41fbada42d2019"
-
-[[packages]]
-name = "mirrorneuron-spreadsheet-analysis-skill"
-path = "mn-skills/spreadsheet_analysis_skill"
-publish_group = "skill"
-version = "1.3.61"
-installer_groups = ["skill"]
-binary_default = false
-source_hash = "v2:a4191f85b7e6ce4822f6f13c6e3ab6cd3ebc778f54d01e001bd1627cb384e0aa"
-
-[[packages]]
-name = "mirrorneuron-text-analysis-skill"
-path = "mn-skills/text_analysis_skill"
-publish_group = "skill"
-version = "1.3.61"
-installer_groups = ["skill"]
-binary_default = false
-source_hash = "v2:29cc096303af96c00e86faa1be1d1ef17c36e5b531d0f5c8b5e7f796e589527f"
 
 [[packages]]
 name = "mirrorneuron-temporal-graph-skill"
