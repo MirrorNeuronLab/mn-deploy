@@ -99,3 +99,28 @@ def test_bundled_startup_contract_matches_when_checkout_available():
             not in source
         )
         assert "runtime_compose up -d mirror-neuron-core" not in source
+
+
+@pytest.mark.parametrize("release", [True, False], ids=["release", "source"])
+@pytest.mark.parametrize("cookie", [None, "", "mirrorneuron", "   "])
+def test_invalid_distribution_cookie_stops_before_epmd_or_core(
+    tmp_path, release, cookie
+):
+    marker = "touch unexpected-start"
+    for name in ("epmd", "erts-test/bin/epmd", "elixir", "mix"):
+        executable(tmp_path / name, marker)
+    if release:
+        executable(tmp_path / "bin/mirror_neuron", marker)
+
+    env = {
+        "PATH": f"{tmp_path}:/usr/bin:/bin",
+        "MN_NODE_NAME": "fixture@127.0.0.1",
+    }
+    if cookie is not None:
+        env["MN_COOKIE"] = cookie
+    result = subprocess.run(
+        launcher(), cwd=tmp_path, env=env, capture_output=True, text=True, timeout=5
+    )
+    assert not (tmp_path / "unexpected-start").exists()
+    assert result.returncode != 0
+    assert "MN_COOKIE" in result.stderr
