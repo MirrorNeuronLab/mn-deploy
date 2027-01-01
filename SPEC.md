@@ -549,6 +549,8 @@ published and no memory migration is performed.
 
 `MN_DEBIAN_MIRROR` overrides the Debian mirror for Core and local Membrane
 source image builds. The mirror must serve `/debian` and `/debian-security`.
+Without it, the installer checks which mirror answers before a build and again if
+the build fails. It retries once, and only if that choice changed.
 
 Source installs keep Cargo output under `$MN_HOME/cache` (clients, SDK and Linux
 worker CLI) and use the Podman layer cache for images, so a reinstall compiles

@@ -70,6 +70,8 @@ mn_build_runtime_image 'source path'
             "-c",
             function("mn_debian_mirror")[0]
             + "\n"
+            + function("mn_build_with_debian_mirror")[0]
+            + "\n"
             + function("mn_build_runtime_image")[0]
             + "\n"
             + script,
@@ -126,6 +128,52 @@ def test_debian_mirror_falls_back_when_the_cdn_is_unreachable(
         timeout=5,
     )
     assert (result.returncode, result.stdout) == (0, expected), result.stderr
+
+
+@pytest.mark.parametrize(
+    "choices,results,expected,builds",
+    [
+        (("", "http://mirror.example"), (0,), 0, [""]),
+        (("", "http://mirror.example"), (100, 0), 0, ["", "http://mirror.example"]),
+        (("http://mirror.example", ""), (100, 0), 0, ["http://mirror.example", ""]),
+        (("", "http://mirror.example"), (100, 7), 7, ["", "http://mirror.example"]),
+        (("", ""), (100,), 100, [""]),
+        (("http://mirror.example",) * 2, (100,), 100, ["http://mirror.example"]),
+    ],
+)
+def test_image_build_retries_only_when_the_debian_mirror_changed(
+    tmp_path, choices, results, expected, builds
+):
+    for name, values in (("choices", choices), ("results", results)):
+        (tmp_path / name).write_text("".join(f"{value}\n" for value in values))
+    script = r"""
+take() { head -n 1 "$1"; tail -n +2 "$1" >"$1.rest"; mv "$1.rest" "$1"; }
+mn_debian_mirror() { take choices; }
+mn_build_with_registry_auth() {
+  printf '<%s>' "$@"
+  echo
+  return "$(take results)"
+}
+mn_build_with_debian_mirror 'source path'
+"""
+    result = subprocess.run(
+        [
+            "bash",
+            "-eu",
+            "-c",
+            function("mn_build_with_debian_mirror")[0] + "\n" + script,
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert result.returncode == expected, result.stderr
+    assert result.stdout.splitlines() == [
+        (f"<--build-arg><DEBIAN_MIRROR={mirror}>" if mirror else "") + "<source path>"
+        for mirror in builds
+    ]
+    assert ("Retrying" in result.stderr) == (len(builds) == 2)
 
 
 def run_pull(tmp_path, *, target="core", host="", connection="", status=0, image=None):

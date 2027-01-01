@@ -308,15 +308,29 @@ function mn_debian_mirror() {
   printf '%s' "$mirror"
 }
 
+# The network can change while earlier stages compile, for example when a VPN
+# moves to another exit. Check the mirror again after a failure and retry only if
+# the choice changed. Finished layers come from the build cache.
+function mn_build_with_debian_mirror() {
+  local mirror current status
+  mirror="$(mn_debian_mirror)"
+  if mn_build_with_registry_auth ${mirror:+--build-arg "DEBIAN_MIRROR=$mirror"} "$@"; then
+    return 0
+  else
+    status=$?
+  fi
+  current="$(mn_debian_mirror)"
+  if [ "$current" = "$mirror" ]; then return "$status"; fi
+  printf 'The reachable Debian mirror changed during the build. Retrying with %s.\n' \
+    "${current:-http://deb.debian.org}" >&2
+  mn_build_with_registry_auth ${current:+--build-arg "DEBIAN_MIRROR=$current"} "$@"
+}
+
 # Hold temporary swap only while compiling on a small, locally managed Mac VM.
 # The SSH session owns the file so a disconnected installer also releases it.
 function mn_build_runtime_image() (
-  local machine="" memory reply guest mirror
+  local machine="" memory reply guest
   if [ "${MN_REBUILD:-N}" = Y ]; then set -- --no-cache "$@"; fi
-  mirror="$(mn_debian_mirror)"
-  if [ -n "$mirror" ]; then
-    set -- --build-arg "DEBIAN_MIRROR=$mirror" "$@"
-  fi
   if [ "$(uname -s)" = Darwin ] && [ -z "${CONTAINER_HOST:-}" ]; then
     machine="$(podman system connection list --format '{{.Default}} {{.IsMachine}} {{.Name}} {{.URI}}' 2>/dev/null |
       awk -v selected="${CONTAINER_CONNECTION:-}" '
@@ -330,7 +344,7 @@ function mn_build_runtime_image() (
     memory="$(podman machine inspect --format '{{.Resources.Memory}}' "$machine" 2>/dev/null)" || memory=""
   fi
   if ! [[ "$memory" =~ ^[0-9]+$ ]] || [ "$memory" -ge 6144 ]; then
-    mn_build_with_registry_auth "$@"
+    mn_build_with_debian_mirror "$@"
     return
   fi
 
@@ -373,7 +387,7 @@ GUEST
       printf 'Could not prepare build memory in Podman machine %s. Check free space in its /var/tmp or increase its memory to 6144 MiB.\n' "$machine" >&2
       return 1
     fi
-    mn_build_with_registry_auth "$@" >&4
+    mn_build_with_debian_mirror "$@" >&4
   } | podman machine ssh --username root "$machine" "$guest" >"$mn_build_ready_dir/ready" 4>&-
 )
 

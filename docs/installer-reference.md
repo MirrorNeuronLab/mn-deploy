@@ -236,7 +236,8 @@ Some VPN exits cannot reach the CDN behind `deb.debian.org` and
 `security.debian.org`. If it does not answer, image builds use
 `http://debian.csail.mit.edu`, which serves both archives; APT still verifies
 their signatures. Set `MN_DEBIAN_MIRROR` to choose another mirror that serves both
-`/debian` and `/debian-security`. The developer installer passes the mirror to the
+`/debian` and `/debian-security`. If a build fails and a different mirror answers by
+then, the developer installer retries the build once. The developer installer passes the mirror to the
 Core and locally built Membrane images, and the SDK uses the same rule for
 blueprint worker images.
 
