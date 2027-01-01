@@ -207,11 +207,26 @@ if [ -f "$RUNTIME_COMPOSE_ENV" ] && grep -q '^MN_RUNTIME_SDK_IMAGE=.' "$RUNTIME_
   CONTAINER_SDK=Y
 fi
 
+# Cancelling a start leaves sandbox processes that systemd kills after 90 seconds, and Podman then
+# cannot stop their container. So let a start that is in progress finish first.
+function wait_for_boot_service() {
+  local home unit
+  home="$(cd "$INSTALL_DIR" 2>/dev/null && pwd -P)" || return 0
+  unit="$(printf '%s' "$home" | sha256sum)" || return 0
+  unit="mirror-neuron-runtime-${unit:0:16}.service"
+  [ -n "$(systemctl --user show -p Job --value "$unit" 2>/dev/null)" ] || return 0
+  print_step "Waiting for the runtime to finish starting"
+  # This joins the start in progress. If that fails, the removal goes on as before.
+  systemctl --user start --job-mode=fail "$unit" || true
+}
+
 if [ "$CONTAINER_SDK" = Y ] && [ "$(uname -s)" = Linux ]; then
+  wait_for_boot_service
   print_step "Removing runtime boot service"
   MN_HOME="$INSTALL_DIR" "$RUNTIME_BIN_DIR/mn-runtime" boot-service --remove
 elif [ "$(uname -s)" = Linux ] && [ -x "$VENV_DIR/bin/python" ] &&
   "$VENV_DIR/bin/python" -c 'from mn_sdk.host import boot_service' >/dev/null 2>&1; then
+  wait_for_boot_service
   print_step "Removing runtime boot service"
   "$VENV_DIR/bin/python" -m mn_sdk.host.boot_service --remove "$INSTALL_DIR"
 fi </dev/null
