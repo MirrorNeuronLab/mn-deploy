@@ -127,6 +127,10 @@ with `AccessDenied`, and stop and start the machine once. Podman then picks a fr
 port that answers is never treated as reserved. Both scripts carry the same two functions,
 because each one is downloaded alone.
 
+WSL passes the DNS search domains of Windows to Podman's machine. If the DNS server of one does not
+answer, each lookup between the containers takes 10 seconds, and Core reports a node without memory.
+`install.ps1` therefore sets `dns_searches` to `.` for the containers of that machine.
+
 Older clients left temporary files named `.tmp` plus six letters or digits in `MN_HOME`.
 `uninstall.ps1` removes them, and `install.ps1` accepts a folder that holds nothing else. Any
 other file stops a new installation, and neither script deletes it.

@@ -107,6 +107,7 @@ def test_containers_start_where_wsl_supports_no_limits(tmp_path):
     settings = tmp_path / ".config/containers/containers.conf.d"
     conf = settings / "90-mirror-neuron-cgroups.conf"
     restart = "systemctl --user try-restart podman.service"
+    prepare_machine(tmp_path, ALL_LIMITS)
 
     assert restart not in prepare_machine(tmp_path, ALL_LIMITS)
     assert not conf.exists()
@@ -118,6 +119,16 @@ def test_containers_start_where_wsl_supports_no_limits(tmp_path):
     # A later WSL release or setting brings the limits back.
     assert restart in prepare_machine(tmp_path, ALL_LIMITS)
     assert not conf.exists()
+
+
+def test_containers_ignore_the_dns_search_domains_of_windows(tmp_path):
+    conf = tmp_path / ".config/containers/containers.conf.d/90-mirror-neuron-dns.conf"
+    restart = "systemctl --user try-restart podman.service"
+
+    assert restart in prepare_machine(tmp_path, ALL_LIMITS)
+    # Podman reads a single dot as no search domain.
+    assert tomllib.loads(conf.read_text()) == {"containers": {"dns_searches": ["."]}}
+    assert restart not in prepare_machine(tmp_path, ALL_LIMITS)
 
 
 def test_setup_warns_that_mirrored_networking_blocks_docker_workers(tmp_path):

@@ -571,6 +571,10 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
         '*) [ -e $conf ] || { mkdir -p ${conf%/*} && ' +
         'printf \[containers\]\\ncgroups=\\047disabled\\047\\n > $conf && changed=1; } || exit; ' +
         'echo This WSL release does not support container limits. Jobs run without them. ;; esac; ' +
+        # WSL passes on the DNS search domains of Windows. If the server of one does not answer, as
+        # with two VPNs, each lookup between the containers takes 10 seconds and Core gives up.
+        'dns=${conf%/*}/90-mirror-neuron-dns.conf; [ -e $dns ] || { mkdir -p ${dns%/*} && ' +
+        'printf \[containers\]\\ndns_searches=\[\\047.\\047\]\\n > $dns && changed=1; } || exit; ' +
         # Mirrored networking uses the only seccomp listener that Linux allows, and the sandbox
         # of a Docker worker needs its own.
         'mode=$(wslinfo --networking-mode 2>/dev/null); [ x$mode != xmirrored ] || ' +
