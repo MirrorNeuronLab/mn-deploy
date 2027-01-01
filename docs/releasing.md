@@ -342,15 +342,16 @@ uv run --no-project --python 3.12 --with pytest --with pyyaml --with packaging p
 ./git_commit_push_all.sh -m "Describe the update"
 ```
 
-Use `--markdown-prettier` to format pending Markdown, or `--ruff-format`
-to format pending Python files and type stubs.
+Use `--markdown-prettier` to format pending Markdown and TypeScript, or
+`--ruff-format` to remove unused imports from pending Python files and type
+stubs and format them. Other lint errors still stop the push.
 To apply both before committing, run
 
 ```bash
 ./git_commit_push_all.sh --markdown-prettier --ruff-format -m "Describe the update"
 ```
 
-Both flags use `uvx` (provided by uv) and the corresponding hook in each
+Both flags use `uvx` (provided by uv) and the corresponding hooks in each
 repository's pre-commit configuration. They honor hook filters and formatter
 settings. The pending files include untracked files and changes in unpublished
 local commits. A formatting error stops that repository before commit or push.

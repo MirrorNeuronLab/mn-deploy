@@ -132,6 +132,7 @@ fi
 for formatter in "$@"; do
   case "$formatter" in
   prettier) printf '%s\n' '# Formatted' >README.md ;;
+  ruff-check) ;;
   ruff-format) printf '%s\n' 'value = 1' >sample.py ;;
   *) exit 2 ;;
   esac
@@ -164,14 +165,14 @@ test -z "$(git -C "$TARGET" status --porcelain)"
 printf '%s\n' '#   Pending Markdown' >"$TARGET/README.md"
 printf '%s\n' 'value  =  1' >"$TARGET/sample.py"
 "$HELPER_DIR/git_commit_push_all.sh" --ruff-format >"$OUTPUT" 2>&1
-test "$(tail -n 1 "$UVX_LOG")" = 'ruff-format'
+test "$(tail -n 1 "$UVX_LOG")" = 'ruff-check ruff-format'
 test "$(git --git-dir="$REMOTE" show main:sample.py)" = 'value = 1'
 test "$(git --git-dir="$REMOTE" show main:README.md)" = '#   Pending Markdown'
 
 printf '%s\n' '#    Combined' >"$TARGET/README.md"
 printf '%s\n' 'value =1' >"$TARGET/sample.py"
 "$HELPER_DIR/git_commit_push_all.sh" --markdown-prettier --ruff-format >"$OUTPUT" 2>&1
-test "$(tail -n 1 "$UVX_LOG")" = 'prettier ruff-format'
+test "$(tail -n 1 "$UVX_LOG")" = 'prettier ruff-check ruff-format'
 test "$(git --git-dir="$REMOTE" show main:README.md)" = '# Formatted'
 test "$(git --git-dir="$REMOTE" show main:sample.py)" = 'value = 1'
 

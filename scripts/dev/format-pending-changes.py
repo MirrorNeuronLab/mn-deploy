@@ -16,7 +16,11 @@ from pre_commit.repository import all_hooks, install_hook_envs
 from pre_commit.store import Store
 
 
-FORMAT_TYPES = {"prettier": ("markdown",), "ruff-format": ("python", "pyi")}
+FORMAT_TYPES = {
+    "prettier": ("markdown", "ts", "tsx"),
+    "ruff-check": ("python", "pyi"),
+    "ruff-format": ("python", "pyi"),
+}
 
 
 def pending_files(remote_ref: str) -> list[str]:
@@ -44,6 +48,10 @@ def write_command(hook: Hook) -> tuple[str, ...]:
     elif hook.id == "ruff-format" and command[:2] == ("ruff", "format"):
         mode_flags = {"--check", "--diff"}
         write_flags = ()
+    elif hook.id == "ruff-check" and command[:2] == ("ruff", "check"):
+        mode_flags = {"--diff", "--fix", "--fix-only", "--no-fix", "--unsafe-fixes"}
+        # Only remove unused imports. The pre-push hook reports everything else.
+        write_flags = ("--fix-only", "--fixable=F401")
     else:
         raise ValueError(f"unsupported {hook.id} formatter entry: {hook.entry}")
     args = [arg for arg in command if arg not in mode_flags and arg != "--"]
@@ -66,7 +74,8 @@ def main(remote_ref: str, formatters: set[str]) -> int:
         pending_files(remote_ref), config["files"], config["exclude"]
     )
     store = Store()
-    for hook in all_hooks(config, store):
+    # Removing an import can change the layout, so lint fixes run before formatting.
+    for hook in sorted(all_hooks(config, store), key=lambda h: h.id != "ruff-check"):
         filenames = tuple(
             classifier.by_types(
                 classifier.filenames_for_hook(hook), (), FORMAT_TYPES[hook.id], ()

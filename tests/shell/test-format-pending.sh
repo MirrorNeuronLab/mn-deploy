@@ -29,6 +29,8 @@ mkdir install_support
 echo 'snapshot=3' >install_support/snapshot.py
 echo '{"a":1}' >data.json
 echo 'const a=1' >app.js
+echo 'const a:number=1' >app.ts
+echo 'const b=<p   />' >view.tsx
 echo 'input: [1,2]' >ci.yaml
 
 format_pending() {
@@ -44,8 +46,23 @@ test "$(cat ignored.py)" = 'ignored=2'
 test "$(cat install_support/snapshot.py)" = 'snapshot=3'
 test "$(cat "notes with spaces.md")" = '#    Title'
 
+# Only unused imports are removed. Re-exports, `noqa` and other lint errors stay.
+printf '%s\n' 'import os' 'import sys' '' 'import json  # noqa: F401' '' \
+  'print(sys.argv, f"none")' >lint.py
+mkdir package
+echo 'from os import path' >package/__init__.py
+echo 'import os' >install_support/lint.py
+format_pending ruff-check ruff-format
+test "$(cat lint.py)" = "$(printf '%s\n' 'import sys' '' \
+  'import json  # noqa: F401' '' 'print(sys.argv, f"none")')"
+test "$(cat package/__init__.py)" = 'from os import path'
+test "$(cat install_support/lint.py)" = 'import os'
+test "$(cat app.ts)" = 'const a:number=1'
+
 echo 'value=4' >published-later.py
 format_pending prettier
+test "$(cat app.ts)" = 'const a: number = 1;'
+test "$(cat view.tsx)" = 'const b = <p />;'
 test "$(cat "notes with spaces.md")" = '# Title'
 test "$(cat published-later.py)" = 'value=4'
 test "$(cat private.md)" = '#    Keep'

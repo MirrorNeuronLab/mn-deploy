@@ -9,8 +9,8 @@ FORMAT_HOOKS=()
 
 usage() {
   echo "Usage: $0 [--markdown-prettier] [--ruff-format] [-m \"commit message\"]"
-  echo "  --markdown-prettier  Format pending Markdown with Prettier."
-  echo "  --ruff-format        Format pending Python with Ruff."
+  echo "  --markdown-prettier  Format pending Markdown and TypeScript with Prettier."
+  echo "  --ruff-format        Remove unused imports from pending Python and format it with Ruff."
 }
 
 while [ "$#" -gt 0 ]; do
@@ -19,7 +19,7 @@ while [ "$#" -gt 0 ]; do
     FORMAT_HOOKS+=(prettier)
     ;;
   --ruff-format)
-    FORMAT_HOOKS+=(ruff-format)
+    FORMAT_HOOKS+=(ruff-check ruff-format)
     ;;
   -m)
     if [ "$#" -lt 2 ]; then

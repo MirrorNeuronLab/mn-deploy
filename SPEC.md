@@ -431,7 +431,9 @@ Inconclusive reconciliation preserves resources and cleanup evidence.
   `main` switches automatically when its commit matches the published Python
   tip. A Rust checkout can inherit a missing `origin` from its paired archive.
 - After synchronization, `--markdown-prettier` applies Prettier to Markdown
-  and `--ruff-format` applies Ruff to Python files and type stubs. Each
+  and TypeScript (`.ts`, `.tsx`). `--ruff-format` removes unused imports (Ruff
+  `F401`, safe fixes only) from Python files and type stubs, then formats them.
+  Other lint errors are left for the pre-push check. Each
   flag is optional and the two may be combined.
   Each uses its repository's configured hook and pinned environment through
   `uvx`. Selection intersects the hook filters with pending push files,
