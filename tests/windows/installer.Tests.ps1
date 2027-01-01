@@ -137,6 +137,72 @@ Describe 'Podman' {
     }
 }
 
+Describe 'Podman machine in <_>' -ForEach 'install.ps1', 'uninstall.ps1' {
+    BeforeAll {
+        . ([scriptblock]::Create((Read-Function (Join-Path $root $_))))
+    }
+
+    BeforeEach {
+        $script:calls = @()
+        $script:codes = @{ start = @(0); stop = @(0) }
+        function Invoke-FakePodman {
+            $action = $args[1]
+            if ($action -eq 'inspect') { $global:LASTEXITCODE = 0; return '51146' }
+            $script:calls += $action
+            $global:LASTEXITCODE = $script:codes[$action][0]
+            $script:codes[$action] = @($script:codes[$action] | Select-Object -Skip 1)
+        }
+    }
+
+    It 'leaves a machine alone that runs and answers' {
+        Mock Test-BlockedPort { $false }
+        Open-PodmanMachine 'Invoke-FakePodman' 'default' $true | Should -Be 0
+        $script:calls.Count | Should -Be 0
+    }
+
+    It 'starts a stopped machine once' {
+        Mock Test-BlockedPort { $false }
+        Open-PodmanMachine 'Invoke-FakePodman' 'default' $false | Should -Be 0
+        $script:calls -join ' ' | Should -Be 'start'
+    }
+
+    It 'restarts a running machine whose port Windows reserved' {
+        Mock Test-BlockedPort { $true }
+        Open-PodmanMachine 'Invoke-FakePodman' 'default' $true | Should -Be 0
+        $script:calls -join ' ' | Should -Be 'stop start'
+        Should -Invoke Test-BlockedPort -ParameterFilter { $Port -eq 51146 } -Times 1 -Exactly
+    }
+
+    It 'recovers when Windows reserves the port during the start' {
+        $script:codes.start = @(125, 0)
+        Mock Test-BlockedPort { $true }
+        Open-PodmanMachine 'Invoke-FakePodman' 'default' $false | Should -Be 0
+        $script:calls -join ' ' | Should -Be 'start stop start'
+    }
+
+    It 'reports a start that failed for another reason' {
+        $script:codes.start = @(125)
+        Mock Test-BlockedPort { $false }
+        Open-PodmanMachine 'Invoke-FakePodman' 'default' $false | Should -Be 125
+        $script:calls -join ' ' | Should -Be 'start'
+    }
+
+    It 'reports a machine that did not stop' {
+        $script:codes.stop = @(125)
+        Mock Test-BlockedPort { $true }
+        Open-PodmanMachine 'Invoke-FakePodman' 'default' $true | Should -Be 125
+        $script:calls -join ' ' | Should -Be 'stop'
+    }
+
+    It 'does not call a free or used port blocked' {
+        $listener = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0
+        $listener.Start()
+        $port = $listener.LocalEndpoint.Port
+        try { Test-BlockedPort $port | Should -BeFalse } finally { $listener.Stop() }
+        Test-BlockedPort $port | Should -BeFalse
+    }
+}
+
 Describe 'Reinstall' {
     BeforeAll {
         # Load both scripts' settings and functions. Later definitions win, so keep them apart.

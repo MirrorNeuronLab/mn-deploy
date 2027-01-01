@@ -121,6 +121,12 @@ or through `irm | iex`. They stay ASCII and never call `exit`, which would close
 terminal. Each step checks for its result first, so a rerun continues after a failure or a
 restart. Windows is never restarted automatically.
 
+Windows can reserve the SSH port of Podman's machine while WSL starts. WSL then cannot forward
+the port, although the machine runs. Both scripts detect this by binding the port, which fails
+with `AccessDenied`, and stop and start the machine once. Podman then picks a free port. A
+port that answers is never treated as reserved. Both scripts carry the same two functions,
+because each one is downloaded alone.
+
 Older clients left temporary files named `.tmp` plus six letters or digits in `MN_HOME`.
 `uninstall.ps1` removes them, and `install.ps1` accepts a folder that holds nothing else. Any
 other file stops a new installation, and neither script deletes it.

@@ -88,6 +88,50 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
         }
     }
 
+    # Windows can reserve a range of ports while WSL starts. If the machine's SSH port is in
+    # that range, WSL cannot forward it: the machine runs, but refuses every connection.
+    function Test-BlockedPort([int]$Port) {
+        $listener = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), $Port
+        try {
+            $listener.Start()
+            return $false
+        } catch {
+            # A port in normal use reports AddressAlreadyInUse.
+            if ($_.Exception.GetBaseException().SocketErrorCode -ne 'AccessDenied') { return $false }
+        } finally {
+            $listener.Stop()
+        }
+        # Never report a port that answers.
+        $client = New-Object Net.Sockets.TcpClient
+        try {
+            $client.Connect('127.0.0.1', $Port)
+            return $false
+        } catch {
+            return $true
+        } finally {
+            $client.Close()
+        }
+    }
+
+    # Start the machine if needed, and return the exit code of Podman.
+    function Open-PodmanMachine([string]$Podman, [string]$Machine, [bool]$Running) {
+        $code = 0
+        if (-not $Running) {
+            Write-Step 'Starting the Podman machine'
+            & $Podman machine start $Machine | Out-Host
+            $code = $LASTEXITCODE
+        }
+        $port = (& $Podman machine inspect --format '{{.SSHConfig.Port}}' $Machine | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0 -and $port -match '^\d+$' -and (Test-BlockedPort $port)) {
+            Write-Caution "Windows reserved port $port, which the Podman machine uses. The machine restarts on another port."
+            & $Podman machine stop $Machine | Out-Host
+            # Podman replaces an unavailable port only when it starts a stopped machine.
+            if ($LASTEXITCODE -eq 0) { & $Podman machine start $Machine | Out-Host }
+            $code = $LASTEXITCODE
+        }
+        return $code
+    }
+
     function Remove-Runtime([string]$Machine) {
         $command = Get-Command podman.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $command) {
@@ -99,9 +143,8 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
             Write-Caution "The Podman machine $Machine no longer exists, so its runtime is already gone."
             return
         }
-        if ($state.Trim() -ne 'running') {
-            Write-Step 'Starting the Podman machine'
-            Invoke-Podman $podman @('machine', 'start', $Machine)
+        if ((Open-PodmanMachine $podman $Machine ($state.Trim() -eq 'running')) -ne 0) {
+            Stop-Uninstall 'The Podman machine did not start. Nothing was removed from Windows.' "Run podman machine stop $Machine, then podman machine start $Machine, and resolve its error. To remove only the client, use --no-runtime."
         }
         Write-Step 'Removing the runtime from the Podman machine'
         # Keep double quotes out of this command: Windows PowerShell drops them.
@@ -170,6 +213,9 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
         return
     }
 
+    # Tools in WSL print UTF-8. Without a console there is nothing to set.
+    $encoding = [Console]::OutputEncoding
+    try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { Write-Verbose 'Keeping the output encoding.' }
     $provider = $env:CONTAINERS_MACHINE_PROVIDER
     $env:CONTAINERS_MACHINE_PROVIDER = 'wsl'
     try {
@@ -179,6 +225,7 @@ Home: $env:USERPROFILE\.mn. Set MN_HOME to choose another directory.
         Remove-Client $clientHome
     } finally {
         [Environment]::SetEnvironmentVariable('CONTAINERS_MACHINE_PROVIDER', $provider)
+        try { [Console]::OutputEncoding = $encoding } catch { Write-Verbose 'Keeping the output encoding.' }
     }
     Write-Success 'MirrorNeuron removed'
     if ($hasRuntime -and $Options.NoRuntime) {

@@ -152,3 +152,25 @@ def test_a_new_install_accepts_only_what_removal_misses():
     assert names[0] == names[1] == [r"^\.tmp[A-Za-z0-9]{6}$"]
     remove = UNINSTALL[UNINSTALL.index("function Remove-Client") :]
     assert remove.index("$ClientTempFile") < remove.index("Remove-UserPath $bin")
+
+
+def test_both_scripts_recover_the_podman_machine_alike():
+    # Each script is downloaded alone, so both carry these functions.
+    for name in ("Test-BlockedPort", "Open-PodmanMachine"):
+        bodies = [
+            re.search(rf"^    function {name}\(.*?^    }}$", script, re.M | re.S).group()
+            for script in (INSTALL, UNINSTALL)
+        ]
+        assert bodies[0] == bodies[1]
+    # Nothing else may start the machine, or it would skip the recovery.
+    for script in (INSTALL, UNINSTALL):
+        body = script[script.index("function Open-PodmanMachine") :]
+        body = body[: body.index("\n    }\n")]
+        assert script.count("& $Podman machine start") == 2
+        assert body.count("& $Podman machine start") == 2
+
+
+def test_both_scripts_show_and_restore_the_output_of_wsl():
+    for script in (INSTALL, UNINSTALL):
+        start = script.index("[Console]::OutputEncoding = New-Object Text.UTF8Encoding")
+        assert start < script.index("[Console]::OutputEncoding = $encoding")
