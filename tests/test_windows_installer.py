@@ -169,7 +169,9 @@ def test_both_scripts_recover_the_podman_machine_alike():
     # Each script is downloaded alone, so both carry these functions.
     for name in ("Test-BlockedPort", "Open-PodmanMachine"):
         bodies = [
-            re.search(rf"^    function {name}\(.*?^    }}$", script, re.M | re.S).group()
+            re.search(
+                rf"^    function {name}\(.*?^    }}$", script, re.M | re.S
+            ).group()
             for script in (INSTALL, UNINSTALL)
         ]
         assert bodies[0] == bodies[1]
