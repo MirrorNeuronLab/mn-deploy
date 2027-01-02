@@ -149,20 +149,6 @@ prepare_rust() {
   cargo llvm-cov --version || fail 'cargo-llvm-cov is unavailable. Check the Cargo output and rerun.'
 }
 
-prepare_wac() (
-  # Share the release installer's platform selection and SHA-256 pins.
-  # shellcheck source=../install.sh
-  source "$scripts_dir/../install.sh"
-  if ! wac --version >/dev/null 2>&1; then
-    [[ ! -e $user_bin/wac && ! -L $user_bin/wac ]] ||
-      fail "The existing $user_bin/wac cannot run. Move it aside and rerun."
-    echo "==> Preparing WAC $MN_WAC_VERSION"
-    BIN_DIR=$user_bin
-    mn_install_wac 3>&2
-  fi
-  wac --version || fail 'WAC is unavailable. Check the binary and rerun.'
-)
-
 python_ready() {
   "$1" -c 'import ensurepip, sys, venv; print(".".join(map(str, sys.version_info[:2])))' 2>/dev/null |
     grep -Fxq "$2"
@@ -252,6 +238,20 @@ prepare_node() {
   node_ready || fail 'Node.js or npm is unavailable after installation.'
   expose_node_tools "$node_dir"
 }
+
+prepare_wac() (
+  # Share the release installer's platform selection and SHA-256 pins.
+  # shellcheck source=../install.sh
+  source "$scripts_dir/../install.sh"
+  if ! wac --version >/dev/null 2>&1; then
+    [[ ! -e $user_bin/wac && ! -L $user_bin/wac ]] ||
+      fail "The existing $user_bin/wac cannot run. Move it aside and rerun."
+    echo "==> Preparing WAC $MN_WAC_VERSION"
+    BIN_DIR=$user_bin
+    mn_install_wac 3>&2
+  fi
+  wac --version || fail 'WAC is unavailable. Check the binary and rerun.'
+)
 
 echo '==> Checking host build dependencies'
 prepare_native_tools
