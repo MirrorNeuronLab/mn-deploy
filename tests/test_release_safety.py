@@ -301,13 +301,21 @@ def test_gate_checks_a_candidate_index_before_source_builds(sdk_workspace, tmp_p
     tools = tmp_path / "tools"
     tools.mkdir()
     cargo = tools / "cargo"
-    cargo.write_text("#!/bin/sh\nexit 42\n")
+    cargo.write_text(
+        "#!/bin/sh\n"
+        "if env | grep -Eq '^MN_BLUEPRINT_(SOURCE|LOCAL|REPO|HOST_URL)='; then exit 43; fi\n"
+        "exit 42\n"
+    )
     cargo.chmod(0o755)
     env = {
         **os.environ,
         "PATH": f"{tools}:{os.environ['PATH']}",
         "MN_VALIDATION_PYTHON": sys.executable,
         "MN_WASMTIME_BIN": sys.executable,
+        "MN_BLUEPRINT_SOURCE": "local",
+        "MN_BLUEPRINT_LOCAL": str(tmp_path / "caller-catalog"),
+        "MN_BLUEPRINT_REPO": "caller/blueprints",
+        "MN_BLUEPRINT_HOST_URL": "https://catalog.invalid",
     }
     command = ["bash", str(deploy / "scripts/release/check-runtime.sh")]
     planned = subprocess.run(command, env=env, capture_output=True, text=True)

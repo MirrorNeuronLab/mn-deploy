@@ -34,6 +34,8 @@ test -x "$VALIDATION_PYTHON" || {
 VALIDATION_HOME="$(mktemp -d "${TMPDIR:-/tmp}/mn-split-validation.XXXXXX")"
 trap 'rm -rf "$VALIDATION_HOME"' EXIT
 export MN_HOME="$VALIDATION_HOME" MN_ENV=test RUN_MN_SYSTEM_TESTS=1
+# Caller catalog settings take precedence over the runtime attached by each test.
+unset MN_BLUEPRINT_SOURCE MN_BLUEPRINT_LOCAL MN_BLUEPRINT_REPO MN_BLUEPRINT_HOST_URL
 
 # Before preparation, validate a candidate inventory rather than rejecting the
 # source changes that the release is about to version. Resumes pass the frozen index.
