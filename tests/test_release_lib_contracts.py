@@ -310,6 +310,10 @@ def test_clean_artifact_registry_recognizes_canonical_pep440_dot_dev_releases():
     dev_key = mod.version_key("1.2.0.dev1")
     final_key = mod.version_key("1.2.0")
     assert dev_key is not None and dev_key < final_key
+    assert dev_key == mod.version_key("1.2.0dev1")
+    assert dev_key < mod.version_key("1.2.0.dev10") < mod.version_key("1.2.0a1")
+    for unknown in ("1.2.0.dev", "1.2.0.dev.1", "1.2.0.development1", "1.2.0.1"):
+        assert mod.version_key(unknown) is None
 
 
 def test_verify_generic_release_validates_checksums_magic_bytes_and_skill_names():

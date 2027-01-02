@@ -125,6 +125,15 @@ def test_full_host_preparation_installs_missing_tools_and_reuses_them(
     (scripts / "dev").mkdir(parents=True)
     script = scripts / PREPARE_HOST.name
     shutil.copyfile(PREPARE_HOST, script)
+    installer = (PREPARE_HOST.parents[1] / "install.sh").read_text()
+    wac_binary = b"#!/bin/sh\necho wac-cli 0.12.0\n"
+    (tmp_path / "install.sh").write_text(
+        re.sub(
+            r"digest=[0-9a-f]{64}",
+            "digest=" + hashlib.sha256(wac_binary).hexdigest(),
+            installer,
+        )
+    )
     tools = tmp_path / "tools"
     tools.mkdir()
     fixtures = tmp_path / "fixtures"
@@ -141,6 +150,7 @@ def test_full_host_preparation_installs_missing_tools_and_reuses_them(
         "awk",
         "grep",
         "dirname",
+        "basename",
         "mkdir",
         "mktemp",
         "cp",
@@ -156,7 +166,7 @@ def test_full_host_preparation_installs_missing_tools_and_reuses_them(
         (tools / "sha256sum").symlink_to(checksum)
     else:
         (tools / "sha256sum").write_text(
-            f"#!{sys.executable}\nimport hashlib, sys\nprint(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())\n"
+            f"#!{sys.executable}\nimport hashlib, sys\nprint(hashlib.sha256(open(sys.argv[1], 'rb').read() if len(sys.argv)>1 else sys.stdin.buffer.read()).hexdigest())\n"
         )
         (tools / "sha256sum").chmod(0o755)
     machine = "arm64" if system == "Darwin" else "aarch64"
@@ -249,10 +259,12 @@ else echo uv 1.0; fi""",
   case "$1" in https://*) url=$1;; esac
   shift
 done
+case "$3" in */wac-cli-aarch64-*) url=$3;; esac
 echo "$url" >> "$HOME/calls"
 case "$url" in
   https://sh.rustup.rs) file=rustup.sh;;
   https://astral.sh/uv/install.sh) file=uv.sh;;
+  */wac-cli-aarch64-*) file=wac;;
   */SHASUMS256.txt) file=node-shasums.txt;;
   */node-v24.24.0-linux-arm64.tar.gz|*/node-v24.24.0-darwin-arm64.tar.gz) file=node.tar.gz;;
   *) exit 1;;
@@ -300,6 +312,14 @@ cp "$HOME/fixtures/$file" "$2"''',
     assert not node.exists()
 
     archive.write_bytes(valid)
+    (fixtures / "wac").write_bytes(b"corrupt")
+    result = prepare()
+    assert (
+        result.returncode
+        and "WAC v0.12.0 checksum verification failed" in result.stderr
+    )
+    assert not (tmp_path / ".local/bin/wac").exists()
+    (fixtures / "wac").write_bytes(wac_binary)
     result = prepare()
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Developer host is ready" in result.stdout
@@ -308,6 +328,9 @@ cp "$HOME/fixtures/$file" "$2"''',
     assert (tmp_path / "cargo/bin/cargo").exists()
     user_bin = tmp_path / ".local/bin"
     assert (user_bin / "python3.12").exists()
+    assert (user_bin / "wac").read_bytes() == wac_binary
+    assert "For WAC in this shell" in result.stdout
+    (fixtures / "wac").unlink()
     for tool, version in (
         ("node", "v24.24.0"),
         ("nodejs", "v24.24.0"),

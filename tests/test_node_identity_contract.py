@@ -102,7 +102,9 @@ def test_bundled_startup_contract_matches_when_checkout_available():
 
 
 @pytest.mark.parametrize("release", [True, False], ids=["release", "source"])
-@pytest.mark.parametrize("cookie", [None, "", "mirrorneuron", "   "])
+@pytest.mark.parametrize(
+    "cookie", [None, "", "mirrorneuron", "   ", "\t", "bad secret", "bad\nsecret"]
+)
 def test_invalid_distribution_cookie_stops_before_epmd_or_core(
     tmp_path, release, cookie
 ):
@@ -124,3 +126,5 @@ def test_invalid_distribution_cookie_stops_before_epmd_or_core(
     assert not (tmp_path / "unexpected-start").exists()
     assert result.returncode != 0
     assert "MN_COOKIE" in result.stderr
+    if cookie and cookie.strip() and cookie != "mirrorneuron":
+        assert cookie not in result.stderr

@@ -29,7 +29,7 @@ def version_key(value: str):
     """Compare numeric releases and common SemVer/PEP 440 prereleases, not text."""
     match = re.fullmatch(
         r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
-        r"(?:(?:-?)(alpha|beta|rc|a|b|dev)\.?([0-9]+))?"
+        r"(?:(?:-?|\.(?=dev[0-9]))(alpha|beta|rc|a|b|dev)\.?([0-9]+))?"
         r"(?:\+[0-9A-Za-z.-]+)?",
         value,
     )

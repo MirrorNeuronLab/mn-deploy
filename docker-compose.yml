@@ -253,11 +253,10 @@ services:
       echo "error: invalid MN_NODE_NAME; run mn-runtime start to repair configuration" >&2; exit 1;; esac;
       case "$$MN_NODE_NAME" in *@*) ;; *) echo "error: MN_NODE_NAME requires name@host" >&2; exit 1;; esac;
       case "$${MN_NODE_NAME#*@}" in [!a-zA-Z0-9]*) echo "error: invalid node hostname" >&2; exit 1;; esac;
+      case "$${MN_COOKIE:-}" in ""|mirrorneuron|*[[:space:]]*)
+      echo "error: MN_COOKIE must be a non-default secret without whitespace" >&2; exit 1;; esac;
       if [ -x "bin/mirror_neuron" ]; then
       if [ -n "$$MN_NODE_NAME" ]; then
-      if [ -z "$$MN_COOKIE" ] || [ "$$MN_COOKIE" = "mirrorneuron" ]; then
-      echo "MN_COOKIE must be set to a non-default secret when MN_NODE_NAME enables distributed Erlang" >&2; exit 1;
-      fi;
       unset ERL_EPMD_ADDRESS;
       epmd_bin="$$(find erts-* -path "*/bin/epmd" -type f | head -n 1)";
       "$$epmd_bin" -daemon;
@@ -268,9 +267,6 @@ services:
       exec bin/mirror_neuron start;
       fi;
       if [ -n "$$MN_NODE_NAME" ]; then
-      if [ -z "$$MN_COOKIE" ] || [ "$$MN_COOKIE" = "mirrorneuron" ]; then
-      echo "MN_COOKIE must be set to a non-default secret when MN_NODE_NAME enables distributed Erlang" >&2; exit 1;
-      fi;
       dist_port="$${MN_DIST_PORT:-4370}";
       unset ERL_EPMD_ADDRESS;
       epmd -daemon;

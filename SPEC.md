@@ -66,7 +66,7 @@ This specification applies only to deployment assets in this repository.
 
 - `install.sh` installs or updates released packages.
 - `install_dev.sh` builds from local checkouts or GitHub sources.
-- `scripts/prepare_dev.sh` prepares the native build tools with `protoc`, Rust with rustfmt, Clippy and `cargo-llvm-cov`, uv/Python, Node.js/npm, OpenJDK on macOS, and invokes the WASI and Podman preparation helper for a source installation.
+- `scripts/prepare_dev.sh` prepares the native build tools with `protoc`, Rust with rustfmt, Clippy and `cargo-llvm-cov`, uv/Python, Node.js/npm, WAC, OpenJDK on macOS, and invokes the WASI and Podman preparation helper for a source installation.
 - `scripts/dev/prepare-dev-toolchain.sh` prepares Podman, the source-build WASI toolchain and the pinned Rust toolchain of Membrane's components. Its stdout is the SDK directory. `--wasi-only` prepares the toolchain for client builds. `--wasi-path` checks existing tools read-only and prints the SDK directory.
 - `uninstall.sh`: remove installed MirrorNeuron components and selected state.
 - `install.ps1` installs the Windows client and runs `install.sh` inside Podman's WSL2 machine.
@@ -585,7 +585,8 @@ Tests use a fake gcloud executable and must never clean the live registry.
 # Desktop node identity contract
 
 Managed Core launch commands reject empty, malformed, and nonode@nohost names
-in both release and source modes. Reinstall preserves the configured name before
+in both release and source modes. Both paths reject an empty, default or
+whitespace-containing distribution cookie before starting epmd. Reinstall preserves the configured name before
 rewriting Compose environment; the CLI validates and persists identity before
 creating containers. Installer detection uses runtime status JSON and reports
 status identity_invalid with runtime_ready false for an identity failure.

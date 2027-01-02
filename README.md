@@ -96,7 +96,7 @@ Prepare the host once, then install from the sibling checkouts:
 ```
 
 `prepare_dev.sh` installs the missing build tools: C/C++ and `protoc`, Rust with rustfmt,
-Clippy and `cargo-llvm-cov` (for `mn_test --rust-coverage`), uv and Python 3.12, Node.js,
+Clippy and `cargo-llvm-cov` (for `mn_test --rust-coverage`), uv and Python 3.12, Node.js, WAC,
 the WASI SDK and Podman, plus Java on macOS. It can need sudo. On macOS, install the Xcode
 Command Line Tools and Homebrew first.
 

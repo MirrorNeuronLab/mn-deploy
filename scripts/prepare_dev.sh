@@ -6,7 +6,7 @@ usage='Usage: ./scripts/prepare_dev.sh'
 case ${1:-} in
 -h | --help)
   echo "$usage"
-  echo 'Prepare native build tools, Rust with its coverage tools, Python, Node.js and npm, Elixir/Hex/Rebar and OpenJDK (macOS), the WASI SDK and Podman.'
+  echo 'Prepare native build tools, Rust with its coverage tools, Python, Node.js and npm, Elixir/Hex/Rebar and OpenJDK (macOS), WAC, the WASI SDK and Podman.'
   exit 0
   ;;
 esac
@@ -149,6 +149,20 @@ prepare_rust() {
   cargo llvm-cov --version || fail 'cargo-llvm-cov is unavailable. Check the Cargo output and rerun.'
 }
 
+prepare_wac() (
+  # Share the release installer's platform selection and SHA-256 pins.
+  # shellcheck source=../install.sh
+  source "$scripts_dir/../install.sh"
+  if ! wac --version >/dev/null 2>&1; then
+    [[ ! -e $user_bin/wac && ! -L $user_bin/wac ]] ||
+      fail "The existing $user_bin/wac cannot run. Move it aside and rerun."
+    echo "==> Preparing WAC $MN_WAC_VERSION"
+    BIN_DIR=$user_bin
+    mn_install_wac 3>&2
+  fi
+  wac --version || fail 'WAC is unavailable. Check the binary and rerun.'
+)
+
 python_ready() {
   "$1" -c 'import ensurepip, sys, venv; print(".".join(map(str, sys.version_info[:2])))' 2>/dev/null |
     grep -Fxq "$2"
@@ -251,10 +265,14 @@ prepare_python
 prepare_node
 echo "✓ Node.js $(node --version), npm $(npm --version)"
 
+prepare_wac
 sdk=$("$scripts_dir/dev/prepare-dev-toolchain.sh")
 echo "✓ WASI SDK: $sdk"
 echo '✓ Developer host is ready.'
 if [[ -x $dev_root/node24/bin/node ]] && ! PATH="$caller_path" node_ready; then
   printf "For Node.js and npm in this shell, run: export PATH=%q:\"\$PATH\"\n" "$dev_root/node24/bin"
+fi
+if [[ -x $user_bin/wac ]] && ! PATH="$caller_path" wac --version >/dev/null 2>&1; then
+  printf "For WAC in this shell, run: export PATH=%q:\"\$PATH\"\n" "$user_bin"
 fi
 echo 'Next: run ./install_dev.sh from the mn-deploy checkout.'

@@ -384,6 +384,33 @@ source_hash = "v2:c352d076a21c267605bc8d93b8a58e887a211a6e52c1c3b20ee39e283c465b
 # update script writes python/pyproject.toml and rust/Cargo.toml (+ Cargo.lock).
 
 [[packages]]
+name = "mirrorneuron-object-locator-skill"
+path = "mn-skills/object_locator_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:03b65fdedda7477f6b4bd611e100af9cad843482313709914066e18d49c0f801"
+
+[[packages]]
+name = "mirrorneuron-robot-simulation-skill"
+path = "mn-skills/robot_simulation_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:b1682b66d0ee3da20b08856d990806545917cc02176e05116b72db7134f8d7ac"
+
+[[packages]]
+name = "mirrorneuron-ros-robot-skill"
+path = "mn-skills/ros_robot_skill"
+publish_group = "skill"
+version = "0.1.0"
+installer_groups = ["skill"]
+binary_default = false
+source_hash = "v2:deccc16945143e92c220f3763a8287521ab97c6c00b9d77604a9029f958d3120"
+
+[[packages]]
 name = "mn-sdk"
 path = "mn-sdk/python"
 source_paths = ["mn-sdk/rust", "Membrane/membrane"]
